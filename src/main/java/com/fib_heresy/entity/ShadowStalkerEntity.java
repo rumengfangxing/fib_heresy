@@ -2,6 +2,9 @@ package com.fib_heresy.entity;
 
 import com.Harbinger.Spore.Sentities.BaseEntities.EvolvedInfected;
 import com.fib_heresy.registry.ModSounds;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
@@ -29,6 +32,9 @@ public class ShadowStalkerEntity extends EvolvedInfected implements GeoEntity {
     private static final RawAnimation CHASE_ANIM = RawAnimation.begin().thenLoop("animation.shadow_stalker.chase");
     private static final RawAnimation ATTACK_ANIM = RawAnimation.begin().thenPlay("animation.shadow_stalker.attack");
 
+    private static final EntityDataAccessor<Boolean> DATA_CHASING =
+            SynchedEntityData.defineId(ShadowStalkerEntity.class, EntityDataSerializers.BOOLEAN);
+
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
     private int teleportCooldown = 0;
     private int chaseSoundCooldown = 0;
@@ -48,6 +54,16 @@ public class ShadowStalkerEntity extends EvolvedInfected implements GeoEntity {
                 .add(Attributes.FOLLOW_RANGE, 48.0D)
                 .add(Attributes.ARMOR, 4.0D)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 0.25D);
+    }
+
+    @Override
+    protected void defineSynchedData() {
+        super.defineSynchedData();
+        this.entityData.define(DATA_CHASING, false);
+    }
+
+    public boolean isChasing() {
+        return this.entityData.get(DATA_CHASING);
     }
 
     @Override
@@ -85,6 +101,9 @@ public class ShadowStalkerEntity extends EvolvedInfected implements GeoEntity {
         super.aiStep();
         if (this.teleportCooldown > 0) {
             this.teleportCooldown--;
+        }
+        if (!this.level().isClientSide) {
+            this.entityData.set(DATA_CHASING, this.getTarget() != null);
         }
         if (this.chaseSoundCooldown > 0) {
             this.chaseSoundCooldown--;
@@ -130,7 +149,7 @@ public class ShadowStalkerEntity extends EvolvedInfected implements GeoEntity {
                 return state.setAndContinue(ATTACK_ANIM);
             }
             if (isVisuallyMoving(state.isMoving())) {
-                return state.setAndContinue(this.getTarget() != null ? CHASE_ANIM : WALK_ANIM);
+                return state.setAndContinue(this.isChasing() ? CHASE_ANIM : WALK_ANIM);
             }
             return state.setAndContinue(IDLE_ANIM);
         }));

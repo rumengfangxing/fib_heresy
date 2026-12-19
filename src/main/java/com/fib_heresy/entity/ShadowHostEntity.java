@@ -43,6 +43,8 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
 
     private static final EntityDataAccessor<Integer> DATA_DODGE_CHARGES =
             SynchedEntityData.defineId(ShadowHostEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> DATA_CHASING =
+            SynchedEntityData.defineId(ShadowHostEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> DATA_DODGE_VISUAL_TICKS =
             SynchedEntityData.defineId(ShadowHostEntity.class, EntityDataSerializers.INT);
 
@@ -81,6 +83,7 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
         super.defineSynchedData();
         this.entityData.define(DATA_DODGE_CHARGES, MAX_DODGE_CHARGES);
         this.entityData.define(DATA_DODGE_VISUAL_TICKS, 0);
+        this.entityData.define(DATA_CHASING, false);
     }
 
     @Override
@@ -108,6 +111,10 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
 
     public int getDodgeVisualTicks() {
         return this.entityData.get(DATA_DODGE_VISUAL_TICKS);
+    }
+
+    public boolean isChasing() {
+        return this.entityData.get(DATA_CHASING);
     }
 
     public boolean isInDodgeWindow() {
@@ -139,6 +146,7 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
                 this.entityData.set(DATA_DODGE_VISUAL_TICKS, visual - 1);
             }
 
+            this.entityData.set(DATA_CHASING, this.getTarget() != null);
             if (this.chaseSoundCooldown > 0) {
                 this.chaseSoundCooldown--;
             }
@@ -247,7 +255,7 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
                 return state.setAndContinue(ATTACK_ANIM);
             }
             if (isVisuallyMoving(state.isMoving())) {
-                return state.setAndContinue(this.getTarget() != null ? CHASE_ANIM : WALK_ANIM);
+                return state.setAndContinue(this.isChasing() ? CHASE_ANIM : WALK_ANIM);
             }
             return state.setAndContinue(IDLE_ANIM);
         }));

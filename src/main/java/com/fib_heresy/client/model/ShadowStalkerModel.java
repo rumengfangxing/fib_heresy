@@ -57,12 +57,15 @@ public class ShadowStalkerModel extends GeoModel<ShadowStalkerEntity> {
         float stride = Mth.cos(limbPos * freq) * limbSpeed;
         float breath = Mth.sin(age * 0.09F);
 
+        CoreGeoBone root = this.getAnimationProcessor().getBone("root");
         CoreGeoBone body = this.getAnimationProcessor().getBone("body");
         if (body != null) {
             float baseLean = chasing ? -0.38F : -0.10F;
             body.setRotX(baseLean - breath * 0.04F - swing * 0.35F);
             body.setRotZ(stride * (chasing ? 0.10F : 0.05F));
-            body.setPosY(Math.abs(Mth.sin(limbPos * freq)) * limbSpeed * (chasing ? 1.8F : 1.0F));
+            if (root != null) {
+                root.setPosY(Math.abs(Mth.sin(limbPos * freq)) * limbSpeed * (chasing ? 1.4F : 0.8F));
+            }
         }
 
         CoreGeoBone head = this.getAnimationProcessor().getBone("head");

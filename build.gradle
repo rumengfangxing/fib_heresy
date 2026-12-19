@@ -16,6 +16,24 @@ repositories {
     mavenLocal()
     maven { url = 'https://maven.aliyun.com/repository/public' }
     mavenCentral()
+    flatDir {
+        dirs 'libs'
+    }
+    maven {
+        name = 'GeckoLib'
+        url = 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
+        content {
+            includeGroupByRegex('software\\.bernie.*')
+            includeGroup('com.eliotlash.mclib')
+        }
+    }
+    maven {
+        name = 'CurseMaven'
+        url = 'https://cursemaven.com'
+        content {
+            includeGroup('curse.maven')
+        }
+    }
 }
 
 base {
@@ -77,6 +95,15 @@ obfuscation {
 }
 
 dependencies {
+    implementation "software.bernie.geckolib:geckolib-forge-${minecraft_version}:${geckolib_version}"
+
+    // Hard dependency on Fungal Infection: Spore (place spore_1.20.1_2.2.0j.jar in libs/ before building)
+    def localSpore = fileTree(dir: 'libs', include: ['*spore*.jar'])
+    if (!localSpore.isEmpty()) {
+        modImplementation localSpore
+    } else {
+        logger.warn("libs/*spore*.jar not found! Copy spore_1.20.1_${spore_version}.jar into libs/ to compile against Spore.")
+    }
 }
 
 tasks.withType(ProcessResources).configureEach {

@@ -1,15 +1,31 @@
 package com.fib_heresy;
 
-import com.mojang.logging.LogUtils;
+import com.fib_heresy.entity.ShadowHostEntity;
+import com.fib_heresy.entity.ShadowStalkerEntity;
+import com.fib_heresy.registry.ModCreativeTabs;
+import com.fib_heresy.registry.ModEntities;
+import com.fib_heresy.registry.ModItems;
+import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.common.Mod;
-import org.slf4j.Logger;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
 @Mod(FibHeresy.MOD_ID)
 public class FibHeresy {
     public static final String MOD_ID = "fib_heresy";
-    public static final Logger LOGGER = LogUtils.getLogger();
 
     public FibHeresy() {
-        LOGGER.info("Initializing {}", MOD_ID);
+        IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
+
+        ModEntities.ENTITY_TYPES.register(modEventBus);
+        ModItems.ITEMS.register(modEventBus);
+        ModCreativeTabs.CREATIVE_TABS.register(modEventBus);
+
+        modEventBus.addListener(this::registerAttributes);
+    }
+
+    private void registerAttributes(EntityAttributeCreationEvent event) {
+        event.put(ModEntities.SHADOW_STALKER.get(), ShadowStalkerEntity.createAttributes().build());
+        event.put(ModEntities.SHADOW_HOST.get(), ShadowHostEntity.createAttributes().build());
     }
 }

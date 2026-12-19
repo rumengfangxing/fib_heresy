@@ -13,16 +13,16 @@ import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
 
 /**
  * Pure client-side Embeddium-safe dodge distortion effect:
- * During the 10-tick (0.5s) dodge window, renders 3 offset translucent silhouettes
+ * During the 16-tick (0.8s) dodge window, renders 3 widely-separated translucent silhouettes
  * with radial jitter and purple-white tinting around the Shadow Host.
  */
 public class ShadowHostAfterimageLayer extends GeoRenderLayer<ShadowHostEntity> {
     private static final ThreadLocal<Boolean> RENDERING_CLONE = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private static final float[][] OFFSETS = {
-            {-0.62F, 0.02F,  0.14F},
-            { 0.62F, 0.04F, -0.10F},
-            { 0.00F, 0.08F, -0.58F}
+            {-1.18F, 0.04F,  0.30F},
+            { 1.18F, 0.07F, -0.22F},
+            { 0.00F, 0.14F, -1.08F}
     };
 
     public ShadowHostAfterimageLayer(GeoRenderer<ShadowHostEntity> entityRenderer) {
@@ -43,8 +43,7 @@ public class ShadowHostAfterimageLayer extends GeoRenderLayer<ShadowHostEntity> 
 
         float progress = 1.0F - ((remaining - partialTick) / (float) ShadowHostEntity.DODGE_WINDOW_TICKS);
         float clamped = Mth.clamp(progress, 0.0F, 1.0F);
-        // Smooth bell curve peaking quickly and fading out cleanly at 0.5s
-        float alphaBase = Mth.sin(clamped * (float) Math.PI) * 0.52F;
+        float alphaBase = Mth.sin(clamped * (float) Math.PI) * 0.62F;
         if (alphaBase <= 0.02F) {
             return;
         }
@@ -56,15 +55,15 @@ public class ShadowHostAfterimageLayer extends GeoRenderLayer<ShadowHostEntity> 
         try {
             for (int i = 0; i < OFFSETS.length; i++) {
                 float[] base = OFFSETS[i];
-                float spread = 0.65F + clamped * 0.55F;
-                float jitterX = Mth.sin(time * 2.4F + i * 2.1F) * 0.08F;
-                float jitterZ = Mth.cos(time * 2.7F + i * 1.7F) * 0.08F;
+                float spread = 0.75F + Mth.sin(clamped * (float) Math.PI) * 0.65F;
+                float jitterX = Mth.sin(time * 2.6F + i * 2.1F) * 0.14F;
+                float jitterZ = Mth.cos(time * 2.9F + i * 1.7F) * 0.14F;
 
                 poseStack.pushPose();
                 poseStack.translate(base[0] * spread + jitterX, base[1], base[2] * spread + jitterZ);
 
-                float tintR = i == 2 ? 0.85F : 0.65F;
-                float tintG = i == 2 ? 0.72F : 0.48F;
+                float tintR = i == 2 ? 0.88F : 0.68F;
+                float tintG = i == 2 ? 0.74F : 0.46F;
                 float tintB = 1.0F;
 
                 getRenderer().reRender(

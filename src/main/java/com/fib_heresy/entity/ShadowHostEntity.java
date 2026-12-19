@@ -1,6 +1,7 @@
 package com.fib_heresy.entity;
 
 import com.Harbinger.Spore.Sentities.BaseEntities.Hyper;
+import com.fib_heresy.registry.ModSounds;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -8,7 +9,6 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
@@ -24,22 +24,22 @@ import software.bernie.geckolib.core.animatable.instance.AnimatableInstanceCache
 import software.bernie.geckolib.core.animation.AnimatableManager;
 import software.bernie.geckolib.core.animation.AnimationController;
 import software.bernie.geckolib.core.animation.RawAnimation;
+import software.bernie.geckolib.core.object.PlayState;
 import software.bernie.geckolib.util.GeckoLibUtil;
 
 /**
  * 寄影者 (Shadow Host) — Hyper Evolved Enderman entity.
  * Inherits all Shadow Stalker traits (water sensitivity + toxic gas on water teleport)
- * and gains a phase-dodge mechanic:
+ * and gains a relentless phase-dodge mechanic:
  *  - Refills up to 3 dodge charges every 60 seconds (1200 ticks)
- *  - At most 1 dodge trigger every 5 seconds (100 ticks)
- *  - On incoming hit, splits visually into 3 distorted translucent Enderman silhouettes
- *    and ignores all damage and knockback for 0.5 seconds (10 ticks).
+ *  - No internal trigger cooldown: can trigger all 3 dodges consecutively once each window ends
+ *  - On incoming hit, splits visually into 3 widely-separated distorted translucent silhouettes
+ *    and ignores all damage and knockback for 0.8 seconds (16 ticks).
  */
 public class ShadowHostEntity extends Hyper implements GeoEntity {
     public static final int MAX_DODGE_CHARGES = 3;
-    public static final int DODGE_REFILL_INTERVAL_TICKS = 1200; // 60 seconds
-    public static final int DODGE_COOLDOWN_TICKS = 100;         // 5 seconds
-    public static final int DODGE_WINDOW_TICKS = 10;            // 0.5 seconds
+    public static final int DODGE_REFILL_INTERVAL_TICKS = 1200; // 60 seconds (unchanged)
+    public static final int DODGE_WINDOW_TICKS = 16;            // 0.8 seconds
 
     private static final EntityDataAccessor<Integer> DATA_DODGE_CHARGES =
             SynchedEntityData.defineId(ShadowHostEntity.class, EntityDataSerializers.INT);
@@ -48,14 +48,15 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
 
     private static final RawAnimation IDLE_ANIM = RawAnimation.begin().thenLoop("animation.shadow_host.idle");
     private static final RawAnimation WALK_ANIM = RawAnimation.begin().thenLoop("animation.shadow_host.walk");
+    private static final RawAnimation CHASE_ANIM = RawAnimation.begin().thenLoop("animation.shadow_host.chase");
     private static final RawAnimation ATTACK_ANIM = RawAnimation.begin().thenPlay("animation.shadow_host.attack");
     private static final RawAnimation DODGE_ANIM = RawAnimation.begin().thenPlay("animation.shadow_host.dodge_split");
 
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
 
     private int dodgeRefillTimer = DODGE_REFILL_INTERVAL_TICKS;
-    private int dodgeCooldownTicks = 0;
     private int teleportCooldown = 0;
+    private int chaseSoundCooldown = 0;
 
     public ShadowHostEntity(EntityType<? extends Hyper> type, Level level) {
         super(type, level);
@@ -119,17 +120,27 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
     }
 
     @Override
+    public void setTarget(LivingEntity target) {
+        boolean newlyLocked = target != null && this.getTarget() != target;
+        super.setTarget(target);
+        if (!this.level().isClientSide && newlyLocked && this.chaseSoundCooldown <= 0) {
+            this.playSound(ModSounds.SHADOW_CHASE.get(), 1.2F, 0.72F + this.random.nextFloat() * 0.14F);
+            this.chaseSoundCooldown = 160;
+        }
+    }
+
+    @Override
     public void aiStep() {
         super.aiStep();
 
         if (!this.level().isClientSide) {
-            if (this.dodgeCooldownTicks > 0) {
-                this.dodgeCooldownTicks--;
-            }
-
             int visual = this.entityData.get(DATA_DODGE_VISUAL_TICKS);
             if (visual > 0) {
                 this.entityData.set(DATA_DODGE_VISUAL_TICKS, visual - 1);
+            }
+
+            if (this.chaseSoundCooldown > 0) {
+                this.chaseSoundCooldown--;
             }
 
             // Every 60 seconds, replenish dodge charges back up to MAX_DODGE_CHARGES (3)
@@ -155,7 +166,7 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
     @Override
     public void knockback(double strength, double x, double z) {
         if (this.isInDodgeWindow()) {
-            return; // Ignore knockback for the entire 0.5s distortion window
+            return;
         }
         super.knockback(strength, x, z);
     }
@@ -166,19 +177,16 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
             return false;
         }
 
-        // Ignore incoming damage during active 0.5s distortion window
         if (this.isInDodgeWindow() && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
             return false;
         }
 
-        // Trigger phase-dodge if a charge is available and 5s cooldown has elapsed
-        // (skip drowning/water-sensitivity ticks so rain/water doesn't waste dodge charges)
+        // Consecutive phase-dodge with no 5s cooldown (skip drowning/water ticks)
         if (!this.level().isClientSide
                 && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
                 && !source.is(DamageTypeTags.IS_DROWNING)
                 && amount > 0.0F
-                && this.getDodgeCharges() > 0
-                && this.dodgeCooldownTicks <= 0) {
+                && this.getDodgeCharges() > 0) {
             triggerPhaseDodge();
             return false;
         }
@@ -199,12 +207,11 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
 
     private void triggerPhaseDodge() {
         this.setDodgeCharges(this.getDodgeCharges() - 1);
-        this.dodgeCooldownTicks = DODGE_COOLDOWN_TICKS;
         this.entityData.set(DATA_DODGE_VISUAL_TICKS, DODGE_WINDOW_TICKS);
 
-        this.playSound(SoundEvents.ENDERMAN_TELEPORT, 1.1F, 1.35F);
+        this.playSound(ModSounds.SHADOW_DODGE.get(), 1.25F, 0.92F + this.random.nextFloat() * 0.16F);
         if (this.level() instanceof ServerLevel serverLevel) {
-            serverLevel.sendParticles(ParticleTypes.REVERSE_PORTAL, this.getX(), this.getY() + 1.8D, this.getZ(), 24, 0.7D, 1.2D, 0.7D, 0.08D);
+            serverLevel.sendParticles(ParticleTypes.REVERSE_PORTAL, this.getX(), this.getY() + 1.9D, this.getZ(), 32, 1.1D, 1.4D, 1.1D, 0.1D);
         }
         this.triggerAnim("action", "dodge_split");
     }
@@ -214,7 +221,6 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
         super.addAdditionalSaveData(tag);
         tag.putInt("DodgeCharges", this.getDodgeCharges());
         tag.putInt("DodgeRefillTimer", this.dodgeRefillTimer);
-        tag.putInt("DodgeCooldown", this.dodgeCooldownTicks);
     }
 
     @Override
@@ -226,23 +232,26 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
         if (tag.contains("DodgeRefillTimer")) {
             this.dodgeRefillTimer = tag.getInt("DodgeRefillTimer");
         }
-        if (tag.contains("DodgeCooldown")) {
-            this.dodgeCooldownTicks = tag.getInt("DodgeCooldown");
-        }
+    }
+
+    private boolean isVisuallyMoving(boolean stateMoving) {
+        return stateMoving
+                || this.getDeltaMovement().horizontalDistanceSqr() > 1.0E-4D
+                || this.walkAnimation.speed() > 0.05F;
     }
 
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
-        controllers.add(new AnimationController<>(this, "main", 4, state -> {
+        controllers.add(new AnimationController<>(this, "main", 3, state -> {
             if (this.swinging) {
                 return state.setAndContinue(ATTACK_ANIM);
             }
-            if (state.isMoving()) {
-                return state.setAndContinue(WALK_ANIM);
+            if (isVisuallyMoving(state.isMoving())) {
+                return state.setAndContinue(this.getTarget() != null ? CHASE_ANIM : WALK_ANIM);
             }
             return state.setAndContinue(IDLE_ANIM);
         }));
-        controllers.add(new AnimationController<>(this, "action", 0, state -> software.bernie.geckolib.core.object.PlayState.STOP)
+        controllers.add(new AnimationController<>(this, "action", 0, state -> PlayState.STOP)
                 .triggerableAnim("dodge_split", DODGE_ANIM));
     }
 
@@ -253,16 +262,16 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
 
     @Override
     protected SoundEvent getAmbientSound() {
-        return SoundEvents.ENDERMAN_STARE;
+        return ModSounds.SHADOW_AMBIENT.get();
     }
 
     @Override
     protected SoundEvent getHurtSound(DamageSource source) {
-        return SoundEvents.ENDERMAN_HURT;
+        return ModSounds.SHADOW_HURT.get();
     }
 
     @Override
     protected SoundEvent getDeathSound() {
-        return SoundEvents.ENDERMAN_DEATH;
+        return ModSounds.SHADOW_DEATH.get();
     }
 }

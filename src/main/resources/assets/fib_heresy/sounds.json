@@ -1,0 +1,22 @@
+{
+  "entity.shadow.ambient": {
+    "subtitle": "subtitles.fib_heresy.entity.shadow.ambient",
+    "sounds": ["fib_heresy:entity/shadow_ambient"]
+  },
+  "entity.shadow.chase": {
+    "subtitle": "subtitles.fib_heresy.entity.shadow.chase",
+    "sounds": ["fib_heresy:entity/shadow_chase"]
+  },
+  "entity.shadow.dodge": {
+    "subtitle": "subtitles.fib_heresy.entity.shadow.dodge",
+    "sounds": ["fib_heresy:entity/shadow_dodge"]
+  },
+  "entity.shadow.hurt": {
+    "subtitle": "subtitles.fib_heresy.entity.shadow.hurt",
+    "sounds": ["fib_heresy:entity/shadow_hurt"]
+  },
+  "entity.shadow.death": {
+    "subtitle": "subtitles.fib_heresy.entity.shadow.death",
+    "sounds": ["fib_heresy:entity/shadow_death"]
+  }
+}

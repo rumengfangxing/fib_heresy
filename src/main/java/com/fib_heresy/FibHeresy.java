@@ -5,6 +5,7 @@ import com.fib_heresy.entity.ShadowStalkerEntity;
 import com.fib_heresy.registry.ModCreativeTabs;
 import com.fib_heresy.registry.ModEntities;
 import com.fib_heresy.registry.ModItems;
+import com.fib_heresy.registry.ModSounds;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.common.Mod;
@@ -20,6 +21,7 @@ public class FibHeresy {
         ModEntities.ENTITY_TYPES.register(modEventBus);
         ModItems.ITEMS.register(modEventBus);
         ModCreativeTabs.CREATIVE_TABS.register(modEventBus);
+        ModSounds.SOUND_EVENTS.register(modEventBus);
 
         modEventBus.addListener(this::registerAttributes);
     }

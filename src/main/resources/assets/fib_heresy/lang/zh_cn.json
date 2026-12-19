@@ -3,5 +3,10 @@
   "entity.fib_heresy.shadow_stalker": "掠影者",
   "entity.fib_heresy.shadow_host": "寄影者",
   "item.fib_heresy.shadow_stalker_spawn_egg": "掠影者刷怪蛋",
-  "item.fib_heresy.shadow_host_spawn_egg": "寄影者刷怪蛋"
+  "item.fib_heresy.shadow_host_spawn_egg": "寄影者刷怪蛋",
+  "subtitles.fib_heresy.entity.shadow.ambient": "空洞的菌丝低语",
+  "subtitles.fib_heresy.entity.shadow.chase": "掠影嘶嚎",
+  "subtitles.fib_heresy.entity.shadow.dodge": "影相撕裂",
+  "subtitles.fib_heresy.entity.shadow.hurt": "甲壳碎裂",
+  "subtitles.fib_heresy.entity.shadow.death": "残影溃散"
 }

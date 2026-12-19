@@ -3,5 +3,10 @@
   "entity.fib_heresy.shadow_stalker": "Shadow Stalker",
   "entity.fib_heresy.shadow_host": "Shadow Host",
   "item.fib_heresy.shadow_stalker_spawn_egg": "Shadow Stalker Spawn Egg",
-  "item.fib_heresy.shadow_host_spawn_egg": "Shadow Host Spawn Egg"
+  "item.fib_heresy.shadow_host_spawn_egg": "Shadow Host Spawn Egg",
+  "subtitles.fib_heresy.entity.shadow.ambient": "Hollow fungal whisper",
+  "subtitles.fib_heresy.entity.shadow.chase": "Shadow Stalker shrieks",
+  "subtitles.fib_heresy.entity.shadow.dodge": "Reality tears into echoes",
+  "subtitles.fib_heresy.entity.shadow.hurt": "Chitin fractures",
+  "subtitles.fib_heresy.entity.shadow.death": "Shadow collapses"
 }

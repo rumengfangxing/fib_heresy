@@ -15,13 +15,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.ai.goal.FloatGoal;
-import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
-import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
-import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.pathfinder.BlockPathTypes;
 import software.bernie.geckolib.animatable.GeoEntity;
@@ -90,12 +85,16 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
     @Override
     protected void registerGoals() {
         super.registerGoals();
-        this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.2D, false));
         this.goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 1.0D));
-        this.goalSelector.addGoal(8, new LookAtPlayerGoal(this, Player.class, 12.0F));
-        this.goalSelector.addGoal(8, new RandomLookAroundGoal(this));
-        this.targetSelector.addGoal(1, new HurtByTargetGoal(this));
+    }
+
+    @Override
+    protected void customServerAiStep() {
+        if (this.isSensitiveToWater() && this.isInWaterRainOrBubble() && this.tickCount % 20 == 0) {
+            this.hurt(this.damageSources().drown(), 1.0F);
+        }
+        super.customServerAiStep();
     }
 
     public int getDodgeCharges() {
@@ -173,8 +172,10 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
         }
 
         // Trigger phase-dodge if a charge is available and 5s cooldown has elapsed
+        // (skip drowning/water-sensitivity ticks so rain/water doesn't waste dodge charges)
         if (!this.level().isClientSide
                 && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
+                && !source.is(DamageTypeTags.IS_DROWNING)
                 && amount > 0.0F
                 && this.getDodgeCharges() > 0
                 && this.dodgeCooldownTicks <= 0) {

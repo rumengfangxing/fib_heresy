@@ -1,5 +1,6 @@
 package com.fib_heresy;
 
+import com.fib_heresy.entity.MuzzleHoundEntity;
 import com.fib_heresy.entity.ShadowHostEntity;
 import com.fib_heresy.entity.ShadowStalkerEntity;
 import com.fib_heresy.registry.ModCreativeTabs;
@@ -29,5 +30,6 @@ public class FibHeresy {
     private void registerAttributes(EntityAttributeCreationEvent event) {
         event.put(ModEntities.SHADOW_STALKER.get(), ShadowStalkerEntity.createAttributes().build());
         event.put(ModEntities.SHADOW_HOST.get(), ShadowHostEntity.createAttributes().build());
+        event.put(ModEntities.MUZZLE_HOUND.get(), MuzzleHoundEntity.createAttributes().build());
     }
 }

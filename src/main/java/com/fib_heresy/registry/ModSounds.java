@@ -17,6 +17,12 @@ public final class ModSounds {
     public static final RegistryObject<SoundEvent> SHADOW_HURT = register("entity.shadow.hurt");
     public static final RegistryObject<SoundEvent> SHADOW_DEATH = register("entity.shadow.death");
 
+    public static final RegistryObject<SoundEvent> HOUND_AMBIENT = register("entity.hound.ambient");
+    public static final RegistryObject<SoundEvent> HOUND_LUNGE = register("entity.hound.lunge");
+    public static final RegistryObject<SoundEvent> HOUND_BITE = register("entity.hound.bite");
+    public static final RegistryObject<SoundEvent> HOUND_HURT = register("entity.hound.hurt");
+    public static final RegistryObject<SoundEvent> HOUND_DEATH = register("entity.hound.death");
+
     private static RegistryObject<SoundEvent> register(String name) {
         return SOUND_EVENTS.register(name, () ->
                 SoundEvent.createVariableRangeEvent(new ResourceLocation(FibHeresy.MOD_ID, name)));

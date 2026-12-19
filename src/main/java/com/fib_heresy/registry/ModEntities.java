@@ -1,6 +1,7 @@
 package com.fib_heresy.registry;
 
 import com.fib_heresy.FibHeresy;
+import com.fib_heresy.entity.MuzzleHoundEntity;
 import com.fib_heresy.entity.ShadowHostEntity;
 import com.fib_heresy.entity.ShadowStalkerEntity;
 import net.minecraft.world.entity.EntityType;
@@ -26,6 +27,13 @@ public final class ModEntities {
                             .sized(0.85F, 3.7F)
                             .clientTrackingRange(10)
                             .build("shadow_host"));
+
+    public static final RegistryObject<EntityType<MuzzleHoundEntity>> MUZZLE_HOUND =
+            ENTITY_TYPES.register("muzzle_hound", () ->
+                    EntityType.Builder.of(MuzzleHoundEntity::new, MobCategory.MONSTER)
+                            .sized(0.85F, 1.05F)
+                            .clientTrackingRange(10)
+                            .build("muzzle_hound"));
 
     private ModEntities() {}
 }

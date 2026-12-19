@@ -19,5 +19,9 @@ public final class ModItems {
             ITEMS.register("shadow_host_spawn_egg", () ->
                     new ForgeSpawnEggItem(ModEntities.SHADOW_HOST, 0x120E17, 0x9B59D0, new Item.Properties()));
 
+    public static final RegistryObject<Item> MUZZLE_HOUND_SPAWN_EGG =
+            ITEMS.register("muzzle_hound_spawn_egg", () ->
+                    new ForgeSpawnEggItem(ModEntities.MUZZLE_HOUND, 0x3E3633, 0x7AA84F, new Item.Properties()));
+
     private ModItems() {}
 }

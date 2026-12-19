@@ -1,0 +1,29 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.muzzle_hound.idle": {
+      "loop": true,
+      "animation_length": 2.0,
+      "bones": {}
+    },
+    "animation.muzzle_hound.walk": {
+      "loop": true,
+      "animation_length": 0.9,
+      "bones": {}
+    },
+    "animation.muzzle_hound.chase": {
+      "loop": true,
+      "animation_length": 0.55,
+      "bones": {}
+    },
+    "animation.muzzle_hound.windup": {
+      "loop": true,
+      "animation_length": 0.5,
+      "bones": {}
+    },
+    "animation.muzzle_hound.attack": {
+      "animation_length": 0.4,
+      "bones": {}
+    }
+  }
+}

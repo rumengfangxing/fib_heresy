@@ -18,5 +18,25 @@
   "entity.shadow.death": {
     "subtitle": "subtitles.fib_heresy.entity.shadow.death",
     "sounds": ["fib_heresy:entity/shadow_death"]
+  },
+  "entity.hound.ambient": {
+    "subtitle": "subtitles.fib_heresy.entity.hound.ambient",
+    "sounds": ["fib_heresy:entity/hound_ambient"]
+  },
+  "entity.hound.lunge": {
+    "subtitle": "subtitles.fib_heresy.entity.hound.lunge",
+    "sounds": ["fib_heresy:entity/hound_lunge"]
+  },
+  "entity.hound.bite": {
+    "subtitle": "subtitles.fib_heresy.entity.hound.bite",
+    "sounds": ["fib_heresy:entity/hound_bite"]
+  },
+  "entity.hound.hurt": {
+    "subtitle": "subtitles.fib_heresy.entity.hound.hurt",
+    "sounds": ["fib_heresy:entity/hound_hurt"]
+  },
+  "entity.hound.death": {
+    "subtitle": "subtitles.fib_heresy.entity.hound.death",
+    "sounds": ["fib_heresy:entity/hound_death"]
   }
 }

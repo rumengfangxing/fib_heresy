@@ -19,6 +19,7 @@ public final class ModCreativeTabs {
                     .displayItems((params, output) -> {
                         output.accept(ModItems.SHADOW_STALKER_SPAWN_EGG.get());
                         output.accept(ModItems.SHADOW_HOST_SPAWN_EGG.get());
+                        output.accept(ModItems.MUZZLE_HOUND_SPAWN_EGG.get());
                     })
                     .build());
 

@@ -2,11 +2,18 @@
   "itemGroup.fib_heresy": "FIB: Heresy",
   "entity.fib_heresy.shadow_stalker": "Shadow Stalker",
   "entity.fib_heresy.shadow_host": "Shadow Host",
+  "entity.fib_heresy.muzzle_hound": "Muzzle Hound",
   "item.fib_heresy.shadow_stalker_spawn_egg": "Shadow Stalker Spawn Egg",
   "item.fib_heresy.shadow_host_spawn_egg": "Shadow Host Spawn Egg",
+  "item.fib_heresy.muzzle_hound_spawn_egg": "Muzzle Hound Spawn Egg",
   "subtitles.fib_heresy.entity.shadow.ambient": "Hollow fungal whisper",
   "subtitles.fib_heresy.entity.shadow.chase": "Shadow Stalker shrieks",
   "subtitles.fib_heresy.entity.shadow.dodge": "Reality tears into echoes",
   "subtitles.fib_heresy.entity.shadow.hurt": "Chitin fractures",
-  "subtitles.fib_heresy.entity.shadow.death": "Shadow collapses"
+  "subtitles.fib_heresy.entity.shadow.death": "Shadow collapses",
+  "subtitles.fib_heresy.entity.hound.ambient": "Muzzle Hound rasps wetly",
+  "subtitles.fib_heresy.entity.hound.lunge": "Iron muzzle snarls",
+  "subtitles.fib_heresy.entity.hound.bite": "Steel jaws snap shut",
+  "subtitles.fib_heresy.entity.hound.hurt": "Grafted hide tears",
+  "subtitles.fib_heresy.entity.hound.death": "Culture tubes depressurize"
 }

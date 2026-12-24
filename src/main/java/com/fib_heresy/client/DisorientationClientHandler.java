@@ -1,5 +1,7 @@
 package com.fib_heresy.client;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Organoid;
+import com.Harbinger.Spore.Sentities.BaseEntities.UtilityEntity;
 import com.fib_heresy.FibHeresy;
 import com.fib_heresy.registry.HeresyTags;
 import com.fib_heresy.registry.ModEffects;
@@ -16,6 +18,8 @@ import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -33,30 +37,30 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Client-side handler for {@code [迷乱]} (Disorientation) — "Unknown Casualties" brain-damage style.
+ * Client-side handler for {@code [迷乱]} (Disorientation).
  * <ul>
- *   <li>Zero camera wobble or nausea sway: camera stays eerily rock-steady.</li>
- *   <li>Captures the live 3D framebuffer into a reusable 2D texture on each blackout pulse,
- *       freezing the old frame briefly (hard cortical freeze) and then burning it in as a
- *       fading double-exposure ghost over the newly switched perspective.</li>
- *   <li>Plays a low-mid cortical-failure pulse + muted tinnitus cue on each blackout snap.</li>
- *   <li>Never intercepts or blocks any player movement or key inputs.</li>
+ *   <li>Crisp, rhythmic brain-damage freeze-frame ({@code 100%} solid hold for ~0.4s) followed by
+ *       a clean snap into the next mobile infected/disoriented host perspective (no muddy long crossfade).</li>
+ *   <li>Filters out static Organoids, invisible UtilityEntities (scent/corpses), tiny mobs, and
+ *       oversized Calamity bosses so the camera never clips inside terrain or giant hitboxes.</li>
+ *   <li>Plays a punchy cortical-freeze pulse + tinnitus cue synchronized with every snap.</li>
+ *   <li>Zero camera wobble and zero input interception.</li>
  * </ul>
  */
 @Mod.EventBusSubscriber(modid = FibHeresy.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public final class DisorientationClientHandler {
-    private static final double CANDIDATE_SEARCH_RADIUS = 28.0D;
-    private static final double MAX_ATTACH_DISTANCE_SQR = 36.0D * 36.0D;
-    private static final int MIN_SWITCH_TICKS = 22;
-    private static final int MAX_SWITCH_TICKS = 42;
-    private static final int HARD_FREEZE_TICKS = 7;   // ~0.35s solid cortical freeze
-    private static final int GHOST_FADE_TICKS = 18;   // ~0.90s double-exposure burn-in fade
+    private static final double CANDIDATE_SEARCH_RADIUS = 24.0D;
+    private static final double MAX_ATTACH_DISTANCE_SQR = 32.0D * 32.0D;
+    private static final int MIN_CLEAR_VIEW_TICKS = 26; // ~1.3s crisp view before next freeze
+    private static final int MAX_CLEAR_VIEW_TICKS = 42; // ~2.1s
+    private static final int HARD_FREEZE_TICKS = 8;     // ~0.40s 100% solid frozen frame
+    private static final int QUICK_RELEASE_TICKS = 4;   // ~0.20s snappy release (no muddy soup)
 
     private static int attachedEntityId = -1;
     private static int switchCooldownTicks = 0;
     private static boolean managingCamera = false;
 
-    // Framebuffer freeze-frame ghost state (render thread)
+    // Framebuffer freeze-frame state (render thread)
     private static int snapshotTexId = 0;
     private static int snapshotW = 0;
     private static int snapshotH = 0;
@@ -64,7 +68,7 @@ public final class DisorientationClientHandler {
     private static boolean pendingCapture = false;
     private static int pendingSwitchTargetId = Integer.MIN_VALUE;
     private static int freezeTicksRemaining = 0;
-    private static int ghostFadeTicksRemaining = 0;
+    private static int releaseTicksRemaining = 0;
 
     private DisorientationClientHandler() {}
 
@@ -90,14 +94,13 @@ public final class DisorientationClientHandler {
 
         if (!managingCamera) {
             managingCamera = true;
-            // Trigger first freeze-frame blackout immediately on onset
             switchCooldownTicks = 0;
         }
 
         if (freezeTicksRemaining > 0) {
             freezeTicksRemaining--;
-        } else if (ghostFadeTicksRemaining > 0) {
-            ghostFadeTicksRemaining--;
+        } else if (releaseTicksRemaining > 0) {
+            releaseTicksRemaining--;
         }
 
         if (switchCooldownTicks > 0) {
@@ -110,19 +113,21 @@ public final class DisorientationClientHandler {
                 && living.isAlive()
                 && !living.isRemoved()
                 && living.distanceToSqr(player) <= MAX_ATTACH_DISTANCE_SQR
-                && isPerspectiveCandidate(living);
+                && isValidCameraHost(living);
 
-        if (!pendingCapture && (!currentValid || switchCooldownTicks <= 0)) {
+        // Only trigger next capture once the previous freeze/release has completely cleared
+        boolean overlayClear = freezeTicksRemaining <= 0 && releaseTicksRemaining <= 0;
+        if (!pendingCapture && overlayClear && (!currentValid || switchCooldownTicks <= 0)) {
             LivingEntity next = pickNextCandidate(player, currentValid ? current.getId() : -1);
-            // Queue a snapshot of the CURRENT view before hopping to the next perspective
             pendingCapture = true;
             pendingSwitchTargetId = next != null ? next.getId() : -1;
-            switchCooldownTicks = MIN_SWITCH_TICKS
-                    + player.getRandom().nextInt(MAX_SWITCH_TICKS - MIN_SWITCH_TICKS + 1);
+            switchCooldownTicks = HARD_FREEZE_TICKS + QUICK_RELEASE_TICKS
+                    + MIN_CLEAR_VIEW_TICKS
+                    + player.getRandom().nextInt(MAX_CLEAR_VIEW_TICKS - MIN_CLEAR_VIEW_TICKS + 1);
             mc.getSoundManager().play(SimpleSoundInstance.forUI(
                     ModSounds.DISORIENTATION_PULSE.get(),
-                    0.88F + player.getRandom().nextFloat() * 0.18F,
-                    0.75F
+                    0.92F + player.getRandom().nextFloat() * 0.16F,
+                    1.0F
             ));
         } else if (!pendingCapture && currentValid && mc.getCameraEntity() != current) {
             mc.setCameraEntity(current);
@@ -144,12 +149,11 @@ public final class DisorientationClientHandler {
             captureCurrentFrame(mc);
             pendingCapture = false;
             freezeTicksRemaining = HARD_FREEZE_TICKS;
-            ghostFadeTicksRemaining = GHOST_FADE_TICKS;
+            releaseTicksRemaining = QUICK_RELEASE_TICKS;
 
-            // Apply the perspective switch right after capturing the previous frame
             if (pendingSwitchTargetId >= 0) {
                 Entity next = mc.level.getEntity(pendingSwitchTargetId);
-                if (next instanceof LivingEntity living && living.isAlive() && !living.isRemoved()) {
+                if (next instanceof LivingEntity living && living.isAlive() && !living.isRemoved() && isValidCameraHost(living)) {
                     attachedEntityId = living.getId();
                     mc.setCameraEntity(living);
                 } else {
@@ -167,31 +171,34 @@ public final class DisorientationClientHandler {
         int height = event.getWindow().getGuiScaledHeight();
         GuiGraphics gui = event.getGuiGraphics();
 
-        // 1. Render frozen frame / fading double-exposure ghost underneath HUD elements
-        if (hasSnapshot && snapshotTexId != 0 && (freezeTicksRemaining > 0 || ghostFadeTicksRemaining > 0)) {
+        // 1. Crisp 100% solid frozen frame during HARD_FREEZE, then fast snappy release
+        if (hasSnapshot && snapshotTexId != 0 && (freezeTicksRemaining > 0 || releaseTicksRemaining > 0)) {
             float alpha;
             if (freezeTicksRemaining > 0) {
-                alpha = 0.90F;
+                alpha = 1.0F;
             } else {
-                float progress = (ghostFadeTicksRemaining - event.getPartialTick()) / (float) GHOST_FADE_TICKS;
-                alpha = Math.max(0.0F, Math.min(0.72F, progress * 0.72F));
+                float progress = (releaseTicksRemaining - event.getPartialTick()) / (float) QUICK_RELEASE_TICKS;
+                alpha = Math.max(0.0F, Math.min(0.55F, progress * 0.55F));
             }
             if (alpha > 0.01F) {
                 drawFrozenSnapshot(width, height, alpha);
             }
         }
 
-        // 2. Restrained cold pale-pink film + clinical vignette (no wobble)
+        // 2. Clean pale-pink clinical vignette (stronger pulse on freeze beat, crisp during live view)
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
 
-        int veilAlpha = freezeTicksRemaining > 0 ? 0x2A : 0x18;
-        gui.fill(0, 0, width, height, (veilAlpha << 24) | 0xE8A8C6);
+        if (freezeTicksRemaining > 0) {
+            gui.fill(0, 0, width, height, 0x22F4A4C8);
+        } else {
+            gui.fill(0, 0, width, height, 0x0EE8A4C4);
+        }
 
-        int edgeY = Math.max(18, height / 6);
-        int edgeColor = (freezeTicksRemaining > 0 ? 0x58 : 0x38) << 24 | 0x4A2238;
-        gui.fillGradient(0, 0, width, edgeY, edgeColor, 0x004A2238);
-        gui.fillGradient(0, height - edgeY, width, height, 0x004A2238, edgeColor);
+        int edgeY = Math.max(20, height / 5);
+        int edgeColor = (freezeTicksRemaining > 0 ? 0x6C : 0x36) << 24 | 0x4E1C36;
+        gui.fillGradient(0, 0, width, edgeY, edgeColor, 0x004E1C36);
+        gui.fillGradient(0, height - edgeY, width, height, 0x004E1C36, edgeColor);
 
         RenderSystem.disableBlend();
     }
@@ -236,10 +243,10 @@ public final class DisorientationClientHandler {
         BufferBuilder buffer = tesselator.getBuilder();
         buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
         // Flip V because OpenGL framebuffer origin is bottom-left while GUI origin is top-left
-        buffer.vertex(0.0D, height, -90.0D).uv(0.0F, 0.0F).color(0.96F, 0.86F, 0.91F, alpha).endVertex();
-        buffer.vertex(width, height, -90.0D).uv(1.0F, 0.0F).color(0.96F, 0.86F, 0.91F, alpha).endVertex();
-        buffer.vertex(width, 0.0D, -90.0D).uv(1.0F, 1.0F).color(0.96F, 0.86F, 0.91F, alpha).endVertex();
-        buffer.vertex(0.0D, 0.0D, -90.0D).uv(0.0F, 1.0F).color(0.96F, 0.86F, 0.91F, alpha).endVertex();
+        buffer.vertex(0.0D, height, -90.0D).uv(0.0F, 0.0F).color(1.0F, 0.90F, 0.94F, alpha).endVertex();
+        buffer.vertex(width, height, -90.0D).uv(1.0F, 0.0F).color(1.0F, 0.90F, 0.94F, alpha).endVertex();
+        buffer.vertex(width, 0.0D, -90.0D).uv(1.0F, 1.0F).color(1.0F, 0.90F, 0.94F, alpha).endVertex();
+        buffer.vertex(0.0D, 0.0D, -90.0D).uv(0.0F, 1.0F).color(1.0F, 0.90F, 0.94F, alpha).endVertex();
         tesselator.end();
 
         RenderSystem.depthMask(true);
@@ -261,9 +268,24 @@ public final class DisorientationClientHandler {
         }
     }
 
-    private static boolean isPerspectiveCandidate(LivingEntity entity) {
-        return HeresyTags.isInfectedFaction(entity)
-                || entity.hasEffect(ModEffects.DISORIENTATION.get());
+    /**
+     * Only attach to real mobile infected creatures or disoriented mobs/players of normal stature.
+     * Excludes invisible Scent/Utility entities, static Organoids, tiny ground entities, and
+     * colossal bosses whose internal geometry blocks the camera.
+     */
+    private static boolean isValidCameraHost(LivingEntity entity) {
+        if (entity instanceof UtilityEntity || entity instanceof Organoid) {
+            return false;
+        }
+        if (entity.getEyeHeight() < 0.7F || entity.getBbWidth() > 2.2F || entity.getBbHeight() > 4.2F) {
+            return false;
+        }
+        if (entity.isInWall()) {
+            return false;
+        }
+        boolean isInfected = HeresyTags.isInfectedFaction(entity);
+        boolean isDisoriented = entity.hasEffect(ModEffects.DISORIENTATION.get());
+        return (isInfected || isDisoriented) && (entity instanceof Mob || entity instanceof Player);
     }
 
     private static LivingEntity pickNextCandidate(LocalPlayer player, int avoidEntityId) {
@@ -271,13 +293,12 @@ public final class DisorientationClientHandler {
         List<LivingEntity> found = player.level().getEntitiesOfClass(
                 LivingEntity.class,
                 box,
-                e -> e != player && e.isAlive() && !e.isRemoved() && !e.isSpectator() && isPerspectiveCandidate(e)
+                e -> e != player && e.isAlive() && !e.isRemoved() && !e.isSpectator() && isValidCameraHost(e)
         );
         if (found.isEmpty()) {
             return null;
         }
         if (found.size() == 1) {
-            // Alternate with brief player snap-back when only 1 mob is nearby
             return found.get(0).getId() == avoidEntityId ? null : found.get(0);
         }
 
@@ -298,7 +319,7 @@ public final class DisorientationClientHandler {
         pendingCapture = false;
         pendingSwitchTargetId = Integer.MIN_VALUE;
         freezeTicksRemaining = 0;
-        ghostFadeTicksRemaining = 0;
+        releaseTicksRemaining = 0;
         hasSnapshot = false;
         if (player != null && mc.getCameraEntity() != player) {
             mc.setCameraEntity(player);

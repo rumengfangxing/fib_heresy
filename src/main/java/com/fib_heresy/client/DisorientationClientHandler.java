@@ -3,46 +3,68 @@ package com.fib_heresy.client;
 import com.fib_heresy.FibHeresy;
 import com.fib_heresy.registry.HeresyTags;
 import com.fib_heresy.registry.ModEffects;
+import com.fib_heresy.registry.ModSounds;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.util.Mth;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.RenderGuiOverlayEvent;
-import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Client-side handler for {@code [迷乱]} (Disorientation).
+ * Client-side handler for {@code [迷乱]} (Disorientation) — "Unknown Casualties" brain-damage style.
  * <ul>
- *   <li>Detaches camera and continuously hops across nearby infected or disoriented entities
- *       without intercepting any player movement or key inputs.</li>
- *   <li>Applies Embeddium-safe pale-pink/lavender screen haze, vignette, roll sway, and FOV warp.</li>
- *   <li>Always restores camera entity cleanly on expiry, death, disconnect, or level unload.</li>
+ *   <li>Zero camera wobble or nausea sway: camera stays eerily rock-steady.</li>
+ *   <li>Captures the live 3D framebuffer into a reusable 2D texture on each blackout pulse,
+ *       freezing the old frame briefly (hard cortical freeze) and then burning it in as a
+ *       fading double-exposure ghost over the newly switched perspective.</li>
+ *   <li>Plays a low-mid cortical-failure pulse + muted tinnitus cue on each blackout snap.</li>
+ *   <li>Never intercepts or blocks any player movement or key inputs.</li>
  * </ul>
  */
 @Mod.EventBusSubscriber(modid = FibHeresy.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public final class DisorientationClientHandler {
     private static final double CANDIDATE_SEARCH_RADIUS = 28.0D;
     private static final double MAX_ATTACH_DISTANCE_SQR = 36.0D * 36.0D;
-    private static final int MIN_SWITCH_TICKS = 30;
-    private static final int MAX_SWITCH_TICKS = 46;
+    private static final int MIN_SWITCH_TICKS = 22;
+    private static final int MAX_SWITCH_TICKS = 42;
+    private static final int HARD_FREEZE_TICKS = 7;   // ~0.35s solid cortical freeze
+    private static final int GHOST_FADE_TICKS = 18;   // ~0.90s double-exposure burn-in fade
 
     private static int attachedEntityId = -1;
     private static int switchCooldownTicks = 0;
     private static boolean managingCamera = false;
+
+    // Framebuffer freeze-frame ghost state (render thread)
+    private static int snapshotTexId = 0;
+    private static int snapshotW = 0;
+    private static int snapshotH = 0;
+    private static boolean hasSnapshot = false;
+    private static boolean pendingCapture = false;
+    private static int pendingSwitchTargetId = Integer.MIN_VALUE;
+    private static int freezeTicksRemaining = 0;
+    private static int ghostFadeTicksRemaining = 0;
 
     private DisorientationClientHandler() {}
 
@@ -54,19 +76,30 @@ public final class DisorientationClientHandler {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) {
-            resetCameraState(mc, null);
+            resetAll(mc, null);
             return;
         }
 
         boolean active = player.isAlive() && player.hasEffect(ModEffects.DISORIENTATION.get());
         if (!active) {
-            if (managingCamera) {
-                resetCameraState(mc, player);
+            if (managingCamera || hasSnapshot || pendingCapture) {
+                resetAll(mc, player);
             }
             return;
         }
 
-        managingCamera = true;
+        if (!managingCamera) {
+            managingCamera = true;
+            // Trigger first freeze-frame blackout immediately on onset
+            switchCooldownTicks = 0;
+        }
+
+        if (freezeTicksRemaining > 0) {
+            freezeTicksRemaining--;
+        } else if (ghostFadeTicksRemaining > 0) {
+            ghostFadeTicksRemaining--;
+        }
+
         if (switchCooldownTicks > 0) {
             switchCooldownTicks--;
         }
@@ -79,110 +112,152 @@ public final class DisorientationClientHandler {
                 && living.distanceToSqr(player) <= MAX_ATTACH_DISTANCE_SQR
                 && isPerspectiveCandidate(living);
 
-        if (!currentValid || switchCooldownTicks <= 0) {
+        if (!pendingCapture && (!currentValid || switchCooldownTicks <= 0)) {
             LivingEntity next = pickNextCandidate(player, currentValid ? current.getId() : -1);
-            if (next != null) {
-                attachedEntityId = next.getId();
-                if (mc.getCameraEntity() != next) {
-                    mc.setCameraEntity(next);
-                }
-                switchCooldownTicks = MIN_SWITCH_TICKS
-                        + player.getRandom().nextInt(MAX_SWITCH_TICKS - MIN_SWITCH_TICKS + 1);
-            } else {
-                // Fallback when no valid nearby host exists: keep player camera with distortion active
-                attachedEntityId = -1;
-                if (mc.getCameraEntity() != player) {
-                    mc.setCameraEntity(player);
-                }
-                switchCooldownTicks = 12;
-            }
-        } else if (mc.getCameraEntity() != current) {
+            // Queue a snapshot of the CURRENT view before hopping to the next perspective
+            pendingCapture = true;
+            pendingSwitchTargetId = next != null ? next.getId() : -1;
+            switchCooldownTicks = MIN_SWITCH_TICKS
+                    + player.getRandom().nextInt(MAX_SWITCH_TICKS - MIN_SWITCH_TICKS + 1);
+            mc.getSoundManager().play(SimpleSoundInstance.forUI(
+                    ModSounds.DISORIENTATION_PULSE.get(),
+                    0.88F + player.getRandom().nextFloat() * 0.18F,
+                    0.75F
+            ));
+        } else if (!pendingCapture && currentValid && mc.getCameraEntity() != current) {
             mc.setCameraEntity(current);
         }
     }
 
     @SubscribeEvent
-    public static void onComputeCameraAngles(ViewportEvent.ComputeCameraAngles event) {
-        Minecraft mc = Minecraft.getInstance();
-        LocalPlayer player = mc.player;
-        if (player == null || !player.hasEffect(ModEffects.DISORIENTATION.get())) {
-            return;
-        }
-
-        float time = (player.tickCount + (float) event.getPartialTick());
-        float rollWave = Mth.sin(time * 0.13F) * 6.5F + Mth.cos(time * 0.29F) * 2.2F;
-        float pitchWave = Mth.sin(time * 0.17F) * 2.0F;
-        float yawWave = Mth.cos(time * 0.11F) * 2.4F;
-
-        event.setRoll(event.getRoll() + rollWave);
-        event.setPitch(Mth.clamp(event.getPitch() + pitchWave, -89.0F, 89.0F));
-        event.setYaw(event.getYaw() + yawWave);
-    }
-
-    @SubscribeEvent
-    public static void onComputeFov(ViewportEvent.ComputeFov event) {
-        Minecraft mc = Minecraft.getInstance();
-        LocalPlayer player = mc.player;
-        if (player == null || !player.hasEffect(ModEffects.DISORIENTATION.get())) {
-            return;
-        }
-
-        float time = (player.tickCount + (float) event.getPartialTick());
-        double warp = Math.sin(time * 0.16D) * 7.5D + Math.cos(time * 0.07D) * 3.0D;
-        event.setFOV(Mth.clamp(event.getFOV() + warp, 35.0D, 130.0D));
-    }
-
-    @SubscribeEvent
-    public static void onRenderOverlay(RenderGuiOverlayEvent.Post event) {
+    public static void onRenderOverlayPre(RenderGuiOverlayEvent.Pre event) {
         if (event.getOverlay() != VanillaGuiOverlay.VIGNETTE.type()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
-        if (player == null || !player.hasEffect(ModEffects.DISORIENTATION.get())) {
+        if (player == null || mc.level == null || !player.hasEffect(ModEffects.DISORIENTATION.get())) {
             return;
+        }
+
+        if (pendingCapture) {
+            captureCurrentFrame(mc);
+            pendingCapture = false;
+            freezeTicksRemaining = HARD_FREEZE_TICKS;
+            ghostFadeTicksRemaining = GHOST_FADE_TICKS;
+
+            // Apply the perspective switch right after capturing the previous frame
+            if (pendingSwitchTargetId >= 0) {
+                Entity next = mc.level.getEntity(pendingSwitchTargetId);
+                if (next instanceof LivingEntity living && living.isAlive() && !living.isRemoved()) {
+                    attachedEntityId = living.getId();
+                    mc.setCameraEntity(living);
+                } else {
+                    attachedEntityId = -1;
+                    mc.setCameraEntity(player);
+                }
+            } else {
+                attachedEntityId = -1;
+                mc.setCameraEntity(player);
+            }
+            pendingSwitchTargetId = Integer.MIN_VALUE;
         }
 
         int width = event.getWindow().getGuiScaledWidth();
         int height = event.getWindow().getGuiScaledHeight();
-        float time = player.tickCount + event.getPartialTick();
-        float pulse = 0.5F + 0.5F * Mth.sin(time * 0.15F);
-
         GuiGraphics gui = event.getGuiGraphics();
+
+        // 1. Render frozen frame / fading double-exposure ghost underneath HUD elements
+        if (hasSnapshot && snapshotTexId != 0 && (freezeTicksRemaining > 0 || ghostFadeTicksRemaining > 0)) {
+            float alpha;
+            if (freezeTicksRemaining > 0) {
+                alpha = 0.90F;
+            } else {
+                float progress = (ghostFadeTicksRemaining - event.getPartialTick()) / (float) GHOST_FADE_TICKS;
+                alpha = Math.max(0.0F, Math.min(0.72F, progress * 0.72F));
+            }
+            if (alpha > 0.01F) {
+                drawFrozenSnapshot(width, height, alpha);
+            }
+        }
+
+        // 2. Restrained cold pale-pink film + clinical vignette (no wobble)
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
 
-        // Pale eerie rose-pink translucent veil
-        int veilAlpha = (int) ((0.16F + 0.09F * pulse) * 255.0F);
-        int veilColor = (veilAlpha << 24) | 0xF2A6C8;
-        gui.fill(0, 0, width, height, veilColor);
+        int veilAlpha = freezeTicksRemaining > 0 ? 0x2A : 0x18;
+        gui.fill(0, 0, width, height, (veilAlpha << 24) | 0xE8A8C6);
 
-        // Soft eerie lavender-plum edge bands (top/bottom/left/right vignette feel)
-        int edgeAlpha = (int) ((0.28F + 0.12F * (1.0F - pulse)) * 255.0F);
-        int edgeColor = (edgeAlpha << 24) | 0x9E5882;
-        int edgeY = Math.max(16, height / 6);
-        int edgeX = Math.max(18, width / 8);
-        gui.fillGradient(0, 0, width, edgeY, edgeColor, 0x009E5882);
-        gui.fillGradient(0, height - edgeY, width, height, 0x009E5882, edgeColor);
-        gui.fill(0, 0, edgeX / 2, height, ((edgeAlpha / 2) << 24) | 0x8F4D76);
-        gui.fill(width - edgeX / 2, 0, width, height, ((edgeAlpha / 2) << 24) | 0x8F4D76);
+        int edgeY = Math.max(18, height / 6);
+        int edgeColor = (freezeTicksRemaining > 0 ? 0x58 : 0x38) << 24 | 0x4A2238;
+        gui.fillGradient(0, 0, width, edgeY, edgeColor, 0x004A2238);
+        gui.fillGradient(0, height - edgeY, width, height, 0x004A2238, edgeColor);
 
-        // Subtle drifting pale-pink hallucination scan bar
-        int bandY = (int) (((time * 3.2F) % (height + 40)) - 20);
-        gui.fill(0, bandY, width, bandY + 14, 0x1AFAD4E6);
+        RenderSystem.disableBlend();
+    }
 
+    private static void captureCurrentFrame(Minecraft mc) {
+        try {
+            int fbW = mc.getMainRenderTarget().width;
+            int fbH = mc.getMainRenderTarget().height;
+            if (fbW <= 0 || fbH <= 0) {
+                return;
+            }
+            if (snapshotTexId == 0) {
+                snapshotTexId = GL11.glGenTextures();
+            }
+            RenderSystem.bindTexture(snapshotTexId);
+            if (snapshotW != fbW || snapshotH != fbH) {
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+                GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, fbW, fbH, 0,
+                        GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+                snapshotW = fbW;
+                snapshotH = fbH;
+            }
+            GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 0, 0, fbW, fbH);
+            hasSnapshot = true;
+        } catch (Throwable ignored) {
+            hasSnapshot = false;
+        }
+    }
+
+    private static void drawFrozenSnapshot(int width, int height, float alpha) {
+        RenderSystem.disableDepthTest();
+        RenderSystem.depthMask(false);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+        RenderSystem.setShaderTexture(0, snapshotTexId);
+
+        Tesselator tesselator = Tesselator.getInstance();
+        BufferBuilder buffer = tesselator.getBuilder();
+        buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        // Flip V because OpenGL framebuffer origin is bottom-left while GUI origin is top-left
+        buffer.vertex(0.0D, height, -90.0D).uv(0.0F, 0.0F).color(0.96F, 0.86F, 0.91F, alpha).endVertex();
+        buffer.vertex(width, height, -90.0D).uv(1.0F, 0.0F).color(0.96F, 0.86F, 0.91F, alpha).endVertex();
+        buffer.vertex(width, 0.0D, -90.0D).uv(1.0F, 1.0F).color(0.96F, 0.86F, 0.91F, alpha).endVertex();
+        buffer.vertex(0.0D, 0.0D, -90.0D).uv(0.0F, 1.0F).color(0.96F, 0.86F, 0.91F, alpha).endVertex();
+        tesselator.end();
+
+        RenderSystem.depthMask(true);
+        RenderSystem.enableDepthTest();
         RenderSystem.disableBlend();
     }
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        resetCameraState(Minecraft.getInstance(), null);
+        resetAll(Minecraft.getInstance(), null);
+        releaseTexture();
     }
 
     @SubscribeEvent
     public static void onLevelUnload(LevelEvent.Unload event) {
         if (event.getLevel().isClientSide()) {
-            resetCameraState(Minecraft.getInstance(), null);
+            resetAll(Minecraft.getInstance(), null);
+            releaseTexture();
         }
     }
 
@@ -202,7 +277,8 @@ public final class DisorientationClientHandler {
             return null;
         }
         if (found.size() == 1) {
-            return found.get(0);
+            // Alternate with brief player snap-back when only 1 mob is nearby
+            return found.get(0).getId() == avoidEntityId ? null : found.get(0);
         }
 
         List<LivingEntity> preferred = new ArrayList<>(found.size());
@@ -215,12 +291,27 @@ public final class DisorientationClientHandler {
         return pool.get(player.getRandom().nextInt(pool.size()));
     }
 
-    private static void resetCameraState(Minecraft mc, LocalPlayer player) {
+    private static void resetAll(Minecraft mc, LocalPlayer player) {
         attachedEntityId = -1;
         switchCooldownTicks = 0;
         managingCamera = false;
+        pendingCapture = false;
+        pendingSwitchTargetId = Integer.MIN_VALUE;
+        freezeTicksRemaining = 0;
+        ghostFadeTicksRemaining = 0;
+        hasSnapshot = false;
         if (player != null && mc.getCameraEntity() != player) {
             mc.setCameraEntity(player);
+        }
+    }
+
+    private static void releaseTexture() {
+        if (snapshotTexId != 0) {
+            int tex = snapshotTexId;
+            snapshotTexId = 0;
+            snapshotW = 0;
+            snapshotH = 0;
+            RenderSystem.recordRenderCall(() -> GL11.glDeleteTextures(tex));
         }
     }
 }

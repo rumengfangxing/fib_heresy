@@ -18,5 +18,6 @@
   "subtitles.fib_heresy.entity.hound.lunge": "Iron muzzle snarls",
   "subtitles.fib_heresy.entity.hound.bite": "Steel jaws snap shut",
   "subtitles.fib_heresy.entity.hound.hurt": "Grafted hide tears",
-  "subtitles.fib_heresy.entity.hound.death": "Culture tubes depressurize"
+  "subtitles.fib_heresy.entity.hound.death": "Culture tubes depressurize",
+  "subtitles.fib_heresy.effect.disorientation.pulse": "Cortical blackout pulse"
 }

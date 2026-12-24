@@ -32,6 +32,7 @@ import net.minecraftforge.fml.common.Mod;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 
+import javax.annotation.Nullable;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,12 +40,12 @@ import java.util.List;
 /**
  * Client-side handler for {@code [迷乱]} (Disorientation).
  * <ul>
- *   <li>Crisp, rhythmic brain-damage freeze-frame ({@code 100%} solid hold for ~0.4s) followed by
- *       a clean snap into the next mobile infected/disoriented host perspective (no muddy long crossfade).</li>
- *   <li>Filters out static Organoids, invisible UtilityEntities (scent/corpses), tiny mobs, and
- *       oversized Calamity bosses so the camera never clips inside terrain or giant hitboxes.</li>
+ *   <li>Never modifies {@code Minecraft.cameraEntity}: {@link com.fib_heresy.mixin.CameraMixin}
+ *       reads {@link #getActiveCameraHost()} to detach ONLY the rendered camera, keeping 100% of
+ *       player movement, melee attack raycasting, block placement/breaking, and item usage intact.</li>
+ *   <li>Captures the live framebuffer into a reusable texture on each blackout pulse for a crisp
+ *       100% solid freeze-frame followed by a snappy release into the next host perspective.</li>
  *   <li>Plays a punchy cortical-freeze pulse + tinnitus cue synchronized with every snap.</li>
- *   <li>Zero camera wobble and zero input interception.</li>
  * </ul>
  */
 @Mod.EventBusSubscriber(modid = FibHeresy.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
@@ -54,7 +55,7 @@ public final class DisorientationClientHandler {
     private static final int MIN_CLEAR_VIEW_TICKS = 26; // ~1.3s crisp view before next freeze
     private static final int MAX_CLEAR_VIEW_TICKS = 42; // ~2.1s
     private static final int HARD_FREEZE_TICKS = 8;     // ~0.40s 100% solid frozen frame
-    private static final int QUICK_RELEASE_TICKS = 4;   // ~0.20s snappy release (no muddy soup)
+    private static final int QUICK_RELEASE_TICKS = 4;   // ~0.20s snappy release
 
     private static int attachedEntityId = -1;
     private static int switchCooldownTicks = 0;
@@ -72,6 +73,32 @@ public final class DisorientationClientHandler {
 
     private DisorientationClientHandler() {}
 
+    /**
+     * Queried by {@link com.fib_heresy.mixin.CameraMixin} and {@link com.fib_heresy.mixin.GameRendererMixin}.
+     * Returns the host entity whose eyes we are currently viewing through, or {@code null} when viewing normally.
+     */
+    @Nullable
+    public static LivingEntity getActiveCameraHost() {
+        if (!managingCamera || attachedEntityId < 0) {
+            return null;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null || !player.isAlive() || !player.hasEffect(ModEffects.DISORIENTATION.get())) {
+            return null;
+        }
+        Entity entity = mc.level.getEntity(attachedEntityId);
+        if (entity instanceof LivingEntity living
+                && living != player
+                && living.isAlive()
+                && !living.isRemoved()
+                && living.distanceToSqr(player) <= MAX_ATTACH_DISTANCE_SQR
+                && isValidCameraHost(living)) {
+            return living;
+        }
+        return null;
+    }
+
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) {
@@ -80,14 +107,14 @@ public final class DisorientationClientHandler {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) {
-            resetAll(mc, null);
+            resetAll();
             return;
         }
 
         boolean active = player.isAlive() && player.hasEffect(ModEffects.DISORIENTATION.get());
         if (!active) {
             if (managingCamera || hasSnapshot || pendingCapture) {
-                resetAll(mc, player);
+                resetAll();
             }
             return;
         }
@@ -107,15 +134,12 @@ public final class DisorientationClientHandler {
             switchCooldownTicks--;
         }
 
-        Entity current = attachedEntityId >= 0 ? mc.level.getEntity(attachedEntityId) : null;
-        boolean currentValid = current instanceof LivingEntity living
-                && living != player
-                && living.isAlive()
-                && !living.isRemoved()
-                && living.distanceToSqr(player) <= MAX_ATTACH_DISTANCE_SQR
-                && isValidCameraHost(living);
+        LivingEntity current = getActiveCameraHost();
+        boolean currentValid = current != null;
+        if (!currentValid) {
+            attachedEntityId = -1;
+        }
 
-        // Only trigger next capture once the previous freeze/release has completely cleared
         boolean overlayClear = freezeTicksRemaining <= 0 && releaseTicksRemaining <= 0;
         if (!pendingCapture && overlayClear && (!currentValid || switchCooldownTicks <= 0)) {
             LivingEntity next = pickNextCandidate(player, currentValid ? current.getId() : -1);
@@ -129,8 +153,6 @@ public final class DisorientationClientHandler {
                     0.92F + player.getRandom().nextFloat() * 0.16F,
                     1.0F
             ));
-        } else if (!pendingCapture && currentValid && mc.getCameraEntity() != current) {
-            mc.setCameraEntity(current);
         }
     }
 
@@ -155,14 +177,11 @@ public final class DisorientationClientHandler {
                 Entity next = mc.level.getEntity(pendingSwitchTargetId);
                 if (next instanceof LivingEntity living && living.isAlive() && !living.isRemoved() && isValidCameraHost(living)) {
                     attachedEntityId = living.getId();
-                    mc.setCameraEntity(living);
                 } else {
                     attachedEntityId = -1;
-                    mc.setCameraEntity(player);
                 }
             } else {
                 attachedEntityId = -1;
-                mc.setCameraEntity(player);
             }
             pendingSwitchTargetId = Integer.MIN_VALUE;
         }
@@ -171,7 +190,6 @@ public final class DisorientationClientHandler {
         int height = event.getWindow().getGuiScaledHeight();
         GuiGraphics gui = event.getGuiGraphics();
 
-        // 1. Crisp 100% solid frozen frame during HARD_FREEZE, then fast snappy release
         if (hasSnapshot && snapshotTexId != 0 && (freezeTicksRemaining > 0 || releaseTicksRemaining > 0)) {
             float alpha;
             if (freezeTicksRemaining > 0) {
@@ -185,7 +203,6 @@ public final class DisorientationClientHandler {
             }
         }
 
-        // 2. Clean pale-pink clinical vignette (stronger pulse on freeze beat, crisp during live view)
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
 
@@ -242,7 +259,6 @@ public final class DisorientationClientHandler {
         Tesselator tesselator = Tesselator.getInstance();
         BufferBuilder buffer = tesselator.getBuilder();
         buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-        // Flip V because OpenGL framebuffer origin is bottom-left while GUI origin is top-left
         buffer.vertex(0.0D, height, -90.0D).uv(0.0F, 0.0F).color(1.0F, 0.90F, 0.94F, alpha).endVertex();
         buffer.vertex(width, height, -90.0D).uv(1.0F, 0.0F).color(1.0F, 0.90F, 0.94F, alpha).endVertex();
         buffer.vertex(width, 0.0D, -90.0D).uv(1.0F, 1.0F).color(1.0F, 0.90F, 0.94F, alpha).endVertex();
@@ -256,23 +272,18 @@ public final class DisorientationClientHandler {
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        resetAll(Minecraft.getInstance(), null);
+        resetAll();
         releaseTexture();
     }
 
     @SubscribeEvent
     public static void onLevelUnload(LevelEvent.Unload event) {
         if (event.getLevel().isClientSide()) {
-            resetAll(Minecraft.getInstance(), null);
+            resetAll();
             releaseTexture();
         }
     }
 
-    /**
-     * Only attach to real mobile infected creatures or disoriented mobs/players of normal stature.
-     * Excludes invisible Scent/Utility entities, static Organoids, tiny ground entities, and
-     * colossal bosses whose internal geometry blocks the camera.
-     */
     private static boolean isValidCameraHost(LivingEntity entity) {
         if (entity instanceof UtilityEntity || entity instanceof Organoid) {
             return false;
@@ -312,7 +323,7 @@ public final class DisorientationClientHandler {
         return pool.get(player.getRandom().nextInt(pool.size()));
     }
 
-    private static void resetAll(Minecraft mc, LocalPlayer player) {
+    private static void resetAll() {
         attachedEntityId = -1;
         switchCooldownTicks = 0;
         managingCamera = false;
@@ -321,9 +332,6 @@ public final class DisorientationClientHandler {
         freezeTicksRemaining = 0;
         releaseTicksRemaining = 0;
         hasSnapshot = false;
-        if (player != null && mc.getCameraEntity() != player) {
-            mc.setCameraEntity(player);
-        }
     }
 
     private static void releaseTexture() {

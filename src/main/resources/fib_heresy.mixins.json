@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.fib_heresy.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "fib_heresy.refmap.json",
+  "client": [
+    "CameraMixin",
+    "GameRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

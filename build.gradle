@@ -80,6 +80,11 @@ legacyForge {
     }
 }
 
+mixin {
+    add sourceSets.main, 'fib_heresy.refmap.json'
+    config 'fib_heresy.mixins.json'
+}
+
 sourceSets.main.resources {
     srcDir('src/generated/resources')
     exclude('**/*.bbmodel')
@@ -95,6 +100,7 @@ obfuscation {
 }
 
 dependencies {
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
     implementation "software.bernie.geckolib:geckolib-forge-${minecraft_version}:${geckolib_version}"
 
     // Hard dependency on Fungal Infection: Spore (place spore_1.20.1_2.2.0j.jar in libs/ before building)
@@ -105,6 +111,12 @@ dependencies {
         modImplementation(name: sporeBaseName)
     } else {
         logger.warn("libs/*spore*.jar not found! Copy spore_1.20.1_${spore_version}.jar into libs/ to compile against Spore.")
+    }
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes('MixinConfigs': 'fib_heresy.mixins.json')
     }
 }
 

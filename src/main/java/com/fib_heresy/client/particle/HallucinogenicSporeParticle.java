@@ -10,18 +10,18 @@ import net.minecraft.core.particles.SimpleParticleType;
 
 /**
  * 1:1 recolored counterpart to Spore's {@code SporeParticle} ({@code spore_4.png}),
- * matching its translucent sprite size, slow drift, and smooth fade-out.
+ * tuned slightly larger and brighter so the pale-pink cloud reads clearly in dim dimensions.
  */
 public class HallucinogenicSporeParticle extends TextureSheetParticle {
     protected HallucinogenicSporeParticle(ClientLevel level, double x, double y, double z,
                                           double xd, double yd, double zd, SpriteSet sprites) {
         super(level, x, y, z, xd, yd, zd);
         this.friction = 0.96F;
-        this.xd = xd * 0.25D + (this.random.nextDouble() - 0.5D) * 0.02D;
-        this.yd = yd * 0.25D + 0.015D + this.random.nextDouble() * 0.015D;
-        this.zd = zd * 0.25D + (this.random.nextDouble() - 0.5D) * 0.02D;
-        this.quadSize = 0.14F + this.random.nextFloat() * 0.08F;
-        this.lifetime = 32 + this.random.nextInt(24);
+        this.xd = xd * 0.25D + (this.random.nextDouble() - 0.5D) * 0.025D;
+        this.yd = yd * 0.25D + 0.014D + this.random.nextDouble() * 0.016D;
+        this.zd = zd * 0.25D + (this.random.nextDouble() - 0.5D) * 0.025D;
+        this.quadSize = 0.22F + this.random.nextFloat() * 0.12F;
+        this.lifetime = 36 + this.random.nextInt(26);
         this.hasPhysics = true;
         this.setSpriteFromAge(sprites);
     }
@@ -30,7 +30,7 @@ public class HallucinogenicSporeParticle extends TextureSheetParticle {
     public void tick() {
         super.tick();
         float lifeRatio = (float) this.age / (float) Math.max(1, this.lifetime);
-        this.alpha = Math.max(0.0F, 0.85F * (1.0F - lifeRatio * lifeRatio));
+        this.alpha = Math.max(0.0F, 0.92F * (1.0F - lifeRatio * lifeRatio));
     }
 
     @Override

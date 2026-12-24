@@ -64,24 +64,24 @@ public class HallucinogenicGasEntity extends ScentEntity {
             return;
         }
 
-        // Mirror ScentEntity gentle float and emit recolored Spore gas sprites (no vanilla redstone dust)
+        // Mirror ScentEntity gentle float and emit denser recolored Spore gas sprites
         if (!this.onGround() && this.getDeltaMovement().y < 0.0D) {
             this.setDeltaMovement(this.getDeltaMovement().multiply(1.0D, 0.6D, 1.0D));
         }
 
-        int count = this.getOvercharged() ? 4 : 2;
+        int count = this.getOvercharged() ? 6 : 4;
         for (int i = 0; i < count; i++) {
-            double ox = (this.random.nextDouble() - 0.5D) * 1.25D;
-            double oy = this.random.nextDouble() * 1.05D;
-            double oz = (this.random.nextDouble() - 0.5D) * 1.25D;
+            double ox = (this.random.nextDouble() - 0.5D) * 1.45D;
+            double oy = this.random.nextDouble() * 1.15D;
+            double oz = (this.random.nextDouble() - 0.5D) * 1.45D;
             this.level().addParticle(
                     ModParticles.HALLUCINOGENIC_SPORE.get(),
                     this.getX() + ox,
-                    this.getY() + 0.15D + oy,
+                    this.getY() + 0.12D + oy,
                     this.getZ() + oz,
-                    (this.random.nextDouble() - 0.5D) * 0.04D,
-                    0.04D + this.random.nextDouble() * 0.03D,
-                    (this.random.nextDouble() - 0.5D) * 0.04D
+                    (this.random.nextDouble() - 0.5D) * 0.035D,
+                    0.035D + this.random.nextDouble() * 0.028D,
+                    (this.random.nextDouble() - 0.5D) * 0.035D
             );
         }
     }
@@ -101,7 +101,7 @@ public class HallucinogenicGasEntity extends ScentEntity {
             serverLevel.sendParticles(
                     ModParticles.HALLUCINOGENIC_SPORE.get(),
                     this.getX(), this.getY() + 0.55D, this.getZ(),
-                    32, 0.75D, 0.55D, 0.75D, 0.08D
+                    42, 0.85D, 0.60D, 0.85D, 0.08D
             );
         }
         this.playSound(ModSounds.SHADOW_AMBIENT.get(), 0.85F, 1.38F);

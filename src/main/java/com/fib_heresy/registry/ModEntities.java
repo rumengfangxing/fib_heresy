@@ -1,6 +1,7 @@
 package com.fib_heresy.registry;
 
 import com.fib_heresy.FibHeresy;
+import com.fib_heresy.entity.HallucinogenicGasEntity;
 import com.fib_heresy.entity.MuzzleHoundEntity;
 import com.fib_heresy.entity.ShadowHostEntity;
 import com.fib_heresy.entity.ShadowStalkerEntity;
@@ -34,6 +35,13 @@ public final class ModEntities {
                             .sized(0.85F, 1.05F)
                             .clientTrackingRange(10)
                             .build("muzzle_hound"));
+
+    public static final RegistryObject<EntityType<HallucinogenicGasEntity>> HALLUCINOGENIC_GAS =
+            ENTITY_TYPES.register("hallucinogenic_gas", () ->
+                    EntityType.Builder.of(HallucinogenicGasEntity::new, MobCategory.MISC)
+                            .sized(0.6F, 0.6F)
+                            .clientTrackingRange(10)
+                            .build("hallucinogenic_gas"));
 
     private ModEntities() {}
 }

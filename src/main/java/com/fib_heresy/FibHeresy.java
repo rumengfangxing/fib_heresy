@@ -1,9 +1,11 @@
 package com.fib_heresy;
 
+import com.fib_heresy.entity.HallucinogenicGasEntity;
 import com.fib_heresy.entity.MuzzleHoundEntity;
 import com.fib_heresy.entity.ShadowHostEntity;
 import com.fib_heresy.entity.ShadowStalkerEntity;
 import com.fib_heresy.registry.ModCreativeTabs;
+import com.fib_heresy.registry.ModEffects;
 import com.fib_heresy.registry.ModEntities;
 import com.fib_heresy.registry.ModItems;
 import com.fib_heresy.registry.ModSounds;
@@ -23,6 +25,7 @@ public class FibHeresy {
         ModItems.ITEMS.register(modEventBus);
         ModCreativeTabs.CREATIVE_TABS.register(modEventBus);
         ModSounds.SOUND_EVENTS.register(modEventBus);
+        ModEffects.MOB_EFFECTS.register(modEventBus);
 
         modEventBus.addListener(this::registerAttributes);
     }
@@ -31,5 +34,6 @@ public class FibHeresy {
         event.put(ModEntities.SHADOW_STALKER.get(), ShadowStalkerEntity.createAttributes().build());
         event.put(ModEntities.SHADOW_HOST.get(), ShadowHostEntity.createAttributes().build());
         event.put(ModEntities.MUZZLE_HOUND.get(), MuzzleHoundEntity.createAttributes().build());
+        event.put(ModEntities.HALLUCINOGENIC_GAS.get(), HallucinogenicGasEntity.createAttributes().build());
     }
 }

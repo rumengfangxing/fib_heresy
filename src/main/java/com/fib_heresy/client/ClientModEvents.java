@@ -1,6 +1,7 @@
 package com.fib_heresy.client;
 
 import com.fib_heresy.FibHeresy;
+import com.fib_heresy.client.renderer.HallucinogenicGasRenderer;
 import com.fib_heresy.client.renderer.MuzzleHoundRenderer;
 import com.fib_heresy.client.renderer.ShadowHostRenderer;
 import com.fib_heresy.client.renderer.ShadowStalkerRenderer;
@@ -17,6 +18,7 @@ public final class ClientModEvents {
         event.registerEntityRenderer(ModEntities.SHADOW_STALKER.get(), ShadowStalkerRenderer::new);
         event.registerEntityRenderer(ModEntities.SHADOW_HOST.get(), ShadowHostRenderer::new);
         event.registerEntityRenderer(ModEntities.MUZZLE_HOUND.get(), MuzzleHoundRenderer::new);
+        event.registerEntityRenderer(ModEntities.HALLUCINOGENIC_GAS.get(), HallucinogenicGasRenderer::new);
     }
 
     private ClientModEvents() {}

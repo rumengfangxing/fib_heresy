@@ -1,5 +1,6 @@
 package com.fib_heresy.entity;
 
+import com.Harbinger.Spore.Core.Seffects;
 import com.Harbinger.Spore.Sentities.BaseEntities.EvolvedInfected;
 import com.fib_heresy.registry.ModSounds;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -7,6 +8,8 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
@@ -24,7 +27,8 @@ import software.bernie.geckolib.util.GeckoLibUtil;
 
 /**
  * 掠影者 (Shadow Stalker) — EvolvedInfected Enderman hybrid.
- * Sensitive to water; when damaged in water/rain and teleporting away, leaves a Spore toxic gas cloud behind.
+ * Applies Spore MYCELIUM infection on melee hit; sensitive to water and leaves a Spore toxic gas
+ * cloud behind when teleporting away from water damage.
  */
 public class ShadowStalkerEntity extends EvolvedInfected implements GeoEntity {
     private static final RawAnimation IDLE_ANIM = RawAnimation.begin().thenLoop("animation.shadow_stalker.idle");
@@ -71,6 +75,15 @@ public class ShadowStalkerEntity extends EvolvedInfected implements GeoEntity {
         super.registerGoals();
         this.goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.15D, false));
         this.goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 1.0D));
+    }
+
+    @Override
+    public boolean doHurtTarget(Entity target) {
+        boolean hit = super.doHurtTarget(target);
+        if (hit && target instanceof LivingEntity living) {
+            living.addEffect(new MobEffectInstance(Seffects.MYCELIUM.get(), 240, 0), this);
+        }
+        return hit;
     }
 
     @Override

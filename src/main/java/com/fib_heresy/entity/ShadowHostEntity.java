@@ -1,5 +1,6 @@
 package com.fib_heresy.entity;
 
+import com.Harbinger.Spore.Core.Seffects;
 import com.Harbinger.Spore.Sentities.BaseEntities.Hyper;
 import com.fib_heresy.registry.ModSounds;
 import net.minecraft.core.particles.ParticleTypes;
@@ -11,6 +12,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
@@ -29,8 +32,8 @@ import software.bernie.geckolib.util.GeckoLibUtil;
 
 /**
  * 寄影者 (Shadow Host) — Hyper Evolved Enderman entity.
- * Inherits all Shadow Stalker traits (water sensitivity + toxic gas on water teleport)
- * and gains a relentless phase-dodge mechanic:
+ * Applies Spore MYCELIUM + CORROSION on melee hit; inherits water sensitivity + toxic gas on
+ * water teleport, and gains a relentless phase-dodge mechanic:
  *  - Refills up to 3 dodge charges every 60 seconds (1200 ticks)
  *  - No internal trigger cooldown: can trigger all 3 dodges consecutively once each window ends
  *  - On incoming hit, splits visually into 3 widely-separated distorted translucent silhouettes
@@ -91,6 +94,16 @@ public class ShadowHostEntity extends Hyper implements GeoEntity {
         super.registerGoals();
         this.goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.2D, false));
         this.goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 1.0D));
+    }
+
+    @Override
+    public boolean doHurtTarget(Entity target) {
+        boolean hit = super.doHurtTarget(target);
+        if (hit && target instanceof LivingEntity living) {
+            living.addEffect(new MobEffectInstance(Seffects.MYCELIUM.get(), 320, 1), this);
+            living.addEffect(new MobEffectInstance(Seffects.CORROSION.get(), 120, 0), this);
+        }
+        return hit;
     }
 
     @Override

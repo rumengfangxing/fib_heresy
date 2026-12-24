@@ -8,6 +8,7 @@ import com.fib_heresy.registry.ModCreativeTabs;
 import com.fib_heresy.registry.ModEffects;
 import com.fib_heresy.registry.ModEntities;
 import com.fib_heresy.registry.ModItems;
+import com.fib_heresy.registry.ModParticles;
 import com.fib_heresy.registry.ModSounds;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -26,6 +27,7 @@ public class FibHeresy {
         ModCreativeTabs.CREATIVE_TABS.register(modEventBus);
         ModSounds.SOUND_EVENTS.register(modEventBus);
         ModEffects.MOB_EFFECTS.register(modEventBus);
+        ModParticles.PARTICLE_TYPES.register(modEventBus);
 
         modEventBus.addListener(this::registerAttributes);
     }

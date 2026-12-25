@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "fib_heresy.refmap.json",
   "mixins": [
+    "spore.MatriarchDamageCapMixin",
     "spore.MatriarchEventsHotfixMixin",
     "spore.MatriarchOrganoidPosMixin",
     "spore.MatriarchPerfHotfixMixin",

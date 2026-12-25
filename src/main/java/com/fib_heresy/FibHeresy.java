@@ -1,5 +1,6 @@
 package com.fib_heresy;
 
+import com.fib_heresy.config.FibHeresyConfig;
 import com.fib_heresy.entity.HallucinogenicGasEntity;
 import com.fib_heresy.entity.MuzzleHoundEntity;
 import com.fib_heresy.entity.ShadowHostEntity;
@@ -12,7 +13,9 @@ import com.fib_heresy.registry.ModParticles;
 import com.fib_heresy.registry.ModSounds;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
 @Mod(FibHeresy.MOD_ID)
@@ -21,6 +24,8 @@ public class FibHeresy {
 
     public FibHeresy() {
         IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
+
+        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, FibHeresyConfig.SPEC);
 
         ModEntities.ENTITY_TYPES.register(modEventBus);
         ModItems.ITEMS.register(modEventBus);

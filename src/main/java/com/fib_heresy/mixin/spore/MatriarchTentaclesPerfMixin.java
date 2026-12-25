@@ -7,6 +7,7 @@ import com.Harbinger.Spore.Sentities.Matriarch.MatriarchOffensiveTentacles;
 import com.Harbinger.Spore.Sentities.Matriarch.TentacleVectorHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Final;
@@ -54,7 +55,13 @@ public abstract class MatriarchTentaclesPerfMixin {
     protected Map<Integer, Integer> segmentEffectIds;
 
     @Shadow
-    private Enum<?> tipMode;
+    private int attackTicks;
+
+    @Shadow
+    private int activeTicks;
+
+    @Shadow
+    private LivingEntity lockedTarget;
 
     @Inject(method = "syncTentacles", at = @At("HEAD"), cancellable = true, require = 0)
     private void fibHeresy$throttledSyncTentacles(CallbackInfo ci) {
@@ -63,7 +70,8 @@ public abstract class MatriarchTentaclesPerfMixin {
         if (!(level instanceof ServerLevel serverLevel)) {
             return;
         }
-        int interval = (this.tipMode == null || "IDLE".equals(this.tipMode.name())) ? 12 : 3;
+        boolean active = this.activeTicks > 0 || this.attackTicks > 0 || this.lockedTarget != null;
+        int interval = active ? 3 : 12;
         if (((this.matriarch.tickCount + this.slot) % interval) != 0) {
             return;
         }

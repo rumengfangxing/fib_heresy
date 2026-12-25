@@ -104,6 +104,59 @@ public abstract class MatriarchPerfHotfixMixin {
         return chosen;
     }
 
+    /**
+     * Overrides {@link CasingGenerator#cleanArea(Level, BlockPos)} on {@link Matriarch} directly
+     * (Mixin 0.8.5 forbids {@code @Inject} inside interface mixins). Replaces the 807,651-iteration
+     * hemisphere triple loop with a bounded 512-probe random hemisphere sampler (max 64 breaks/call)
+     * using squared-distance rejection and loaded-chunk guards.
+     */
+    public void cleanArea(Level level, BlockPos pos) {
+        if (level == null || level.isClientSide() || pos == null) {
+            return;
+        }
+        final int cleanRadius = 58;
+        final int cleanRadiusSq = cleanRadius * cleanRadius;
+        final int probesPerCall = 512;
+        final int maxBreaksPerCall = 64;
+
+        RandomSource random = CasingGenerator.randomSource;
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        int ox = pos.getX();
+        int oy = pos.getY();
+        int oz = pos.getZ();
+        int minY = level.getMinBuildHeight();
+        int maxY = level.getMaxBuildHeight() - 1;
+        int broken = 0;
+
+        for (int probe = 0; probe < probesPerCall && broken < maxBreaksPerCall; probe++) {
+            int dx = random.nextInt(cleanRadius * 2 + 1) - cleanRadius;
+            int dy = random.nextInt(cleanRadius + 1);
+            int dz = random.nextInt(cleanRadius * 2 + 1) - cleanRadius;
+            if (dx * dx + dy * dy + dz * dz > cleanRadiusSq) {
+                continue;
+            }
+            int by = oy + dy;
+            if (by < minY || by > maxY) {
+                continue;
+            }
+            int bx = ox + dx;
+            int bz = oz + dz;
+            if (!level.hasChunk(bx >> 4, bz >> 4)) {
+                continue;
+            }
+            cursor.set(bx, by, bz);
+            BlockState state = level.getBlockState(cursor);
+            if (state.isAir()) {
+                continue;
+            }
+            float hardness = state.getDestroySpeed(level, cursor);
+            if (hardness > -1.0F && hardness < 10.0F) {
+                level.destroyBlock(cursor, false);
+                broken++;
+            }
+        }
+    }
+
     @Inject(method = "addSpark", at = @At("HEAD"), require = 0)
     private void fibHeresy$capClientSparks(Vec3 start, Vec3 end, CallbackInfo ci) {
         while (this.clientSparks.size() >= FIB_HERESY$MAX_CLIENT_SPARKS) {

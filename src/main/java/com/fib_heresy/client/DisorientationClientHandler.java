@@ -66,10 +66,10 @@ public final class DisorientationClientHandler {
     private static final int GRID_ROWS = 10;
 
     // Dirty-frame ("掺水") pulse cadence
-    private static final int MIN_PULSE_GAP_TICKS = 26;
-    private static final int MAX_PULSE_GAP_TICKS = 44;
-    private static final int DIRTY_HOST_HOLD_TICKS = 6;   // brief mob-eye splice (~0.30s)
-    private static final int SPIKE_DECAY_TICKS = 12;      // ~0.60s jelly melt + bright bloom tail
+    private static final int MIN_PULSE_GAP_TICKS = 32;
+    private static final int MAX_PULSE_GAP_TICKS = 50;
+    private static final int DIRTY_HOST_HOLD_TICKS = 12;  // mob-eye splice (~0.60s, ~6 keyframes)
+    private static final int SPIKE_DECAY_TICKS = 16;      // ~0.80s jelly melt + bright bloom tail
 
     private static boolean effectActive = false;
     private static int attachedEntityId = -1;

@@ -11,10 +11,10 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 /**
  * Replaces {@link Matriarch}'s static {@code matriarch_damage_cap} (default 30.0) with a
  * configurable percentage of current {@link Matriarch#getMaxHealth()} (default 5%) in both
- * {@code hurt} and {@code setHealth}, so modpack max-HP scaling and dynamic attribute boosts
- * keep boss pacing consistent.
+ * {@code hurt} ({@code m_6469_}) and {@code setHealth} ({@code m_21153_}), so modpack max-HP
+ * scaling and dynamic attribute boosts keep boss pacing consistent.
  */
-@Mixin(Matriarch.class)
+@Mixin(value = Matriarch.class, remap = false)
 public abstract class MatriarchDamageCapMixin {
 
     @Unique
@@ -36,11 +36,13 @@ public abstract class MatriarchDamageCapMixin {
     }
 
     @Redirect(
-            method = "hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
+            method = {
+                    "hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z",
+                    "m_6469_(Lnet/minecraft/world/damagesource/DamageSource;F)Z"
+            },
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;get()Ljava/lang/Object;",
-                    remap = false
+                    target = "Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;get()Ljava/lang/Object;"
             )
     )
     private Object fibHeresy$capHurtToPercentMaxHealth(ForgeConfigSpec.ConfigValue<Double> configValue) {
@@ -48,11 +50,13 @@ public abstract class MatriarchDamageCapMixin {
     }
 
     @Redirect(
-            method = "setHealth(F)V",
+            method = {
+                    "setHealth(F)V",
+                    "m_21153_(F)V"
+            },
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;get()Ljava/lang/Object;",
-                    remap = false
+                    target = "Lnet/minecraftforge/common/ForgeConfigSpec$ConfigValue;get()Ljava/lang/Object;"
             )
     )
     private Object fibHeresy$capSetHealthToPercentMaxHealth(ForgeConfigSpec.ConfigValue<Double> configValue) {

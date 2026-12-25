@@ -11,6 +11,7 @@ public final class FibHeresyConfig {
 
     public static final ForgeConfigSpec.BooleanValue MATRIARCH_DYNAMIC_DAMAGE_CAP_ENABLED;
     public static final ForgeConfigSpec.DoubleValue MATRIARCH_DAMAGE_CAP_PERCENT;
+    public static final ForgeConfigSpec.BooleanValue MATRIARCH_POTATO_MODE;
     public static final ForgeConfigSpec.BooleanValue MATRIARCH_VBO_CACHE_ENABLED;
     public static final ForgeConfigSpec.IntValue MATRIARCH_VBO_REBUILD_INTERVAL;
     public static final ForgeConfigSpec.IntValue MATRIARCH_COOLING_TENDRIL_STRIDE;
@@ -28,6 +29,10 @@ public final class FibHeresyConfig {
         MATRIARCH_DAMAGE_CAP_PERCENT = builder
                 .comment("Maximum percentage of Matriarch's current max health that a single hit can deal (default: 5.0 = 5%).")
                 .defineInRange("damageCapPercent", 5.0D, 0.5D, 100.0D);
+
+        MATRIARCH_POTATO_MODE = builder
+                .comment("Ultra-low-end / integrated-GPU 'Potato Mode': replaces Matriarch's 8,200+ decorative cubes with ~225 simplified flesh-textured proxy segments in a single draw call (97% polygon reduction) while keeping all body weakpoints, cooling tendrils, and offensive tentacles clearly visible.")
+                .define("potatoMode", false);
 
         MATRIARCH_VBO_CACHE_ENABLED = builder
                 .comment("Bakes Matriarch's static base, body segments, face, and 12 cooling tendrils into GPU VertexBuffers (VBOs) rebuilt at tick rate instead of every render frame. Automatically falls back when Iris/Oculus shaders are active.")

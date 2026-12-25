@@ -19,8 +19,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Overrides ONLY the rendered camera position & rotation during {@code [迷乱]} dirty-frame pulses
  * so that {@code Minecraft.cameraEntity} stays on the local player — preserving 100% of player
  * movement, melee hit-raycasting, block interaction, and item usage.
- * Pushes the camera slightly forward along the host's look direction (with block-clip safety)
- * so the camera does not sit inside the mob's own head/chest geometry.
+ * The host entity's own model is hidden by {@link EntityRenderDispatcherMixin}, so only a gentle
+ * eye-forward offset is applied (with block-clip safety).
  */
 @Mixin(Camera.class)
 public abstract class CameraMixin {
@@ -63,7 +63,7 @@ public abstract class CameraMixin {
                 Math.cos(yawRad) * cosPitch
         );
 
-        double forwardPush = Math.max(0.45D, host.getBbWidth() * 0.58D);
+        double forwardPush = 0.15D;
         Vec3 start = new Vec3(eyeX, eyeY, eyeZ);
         Vec3 target = start.add(look.scale(forwardPush));
 
@@ -73,7 +73,7 @@ public abstract class CameraMixin {
             ));
             if (hit.getType() != HitResult.Type.MISS) {
                 double dist = hit.getLocation().distanceTo(start);
-                target = start.add(look.scale(Math.max(0.05D, dist - 0.12D)));
+                target = start.add(look.scale(Math.max(0.02D, dist - 0.08D)));
             }
         }
 

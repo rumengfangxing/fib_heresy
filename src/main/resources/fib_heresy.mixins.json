@@ -15,6 +15,7 @@
   ],
   "client": [
     "CameraMixin",
+    "EntityRenderDispatcherMixin",
     "GameRendererMixin",
     "spore.CradleGlowPerfMixin",
     "spore.CradleRendererPerfMixin",

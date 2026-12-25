@@ -1,5 +1,6 @@
 package com.fib_heresy.client;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Sentities.BaseEntities.Organoid;
 import com.Harbinger.Spore.Sentities.BaseEntities.UtilityEntity;
 import com.fib_heresy.FibHeresy;
@@ -418,7 +419,7 @@ public final class DisorientationClientHandler {
     }
 
     private static boolean isValidCameraHost(LivingEntity entity) {
-        if (entity instanceof UtilityEntity || entity instanceof Organoid) {
+        if ((entity instanceof UtilityEntity && !(entity instanceof Infected)) || entity instanceof Organoid) {
             return false;
         }
         if (entity.getEyeHeight() < 0.7F || entity.getBbWidth() > 2.2F || entity.getBbHeight() > 4.2F) {

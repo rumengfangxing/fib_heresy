@@ -252,7 +252,7 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
                 float r = vulnerable ? 1.0F : 0.85F;
                 float g = vulnerable ? 0.55F * hurtGB : 0.65F * hurtGB;
                 float b = vulnerable ? 0.25F * hurtGB : 0.65F * hurtGB;
-                float width = isFace ? 5.5F : (7.0F - i * 0.6F);
+                float width = isFace ? 2.2F : (2.8F - i * 0.25F);
                 this.fibHeresy$drawProxyLink(stack, consumer, light, bodySegs[i - 1], bodySegs[i], width, r, g, b, isFace);
             }
         }

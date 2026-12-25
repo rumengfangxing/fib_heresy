@@ -16,7 +16,10 @@
   "client": [
     "CameraMixin",
     "GameRendererMixin",
-    "spore.MatriarchRendererPerfMixin"
+    "spore.CradleGlowPerfMixin",
+    "spore.CradleRendererPerfMixin",
+    "spore.MatriarchRendererPerfMixin",
+    "spore.SporeRenderTypesPerfMixin"
   ],
   "injectors": {
     "defaultRequire": 1

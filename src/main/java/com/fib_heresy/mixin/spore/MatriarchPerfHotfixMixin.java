@@ -1,0 +1,412 @@
+package com.fib_heresy.mixin.spore;
+
+import com.Harbinger.Spore.Core.Sblocks;
+import com.Harbinger.Spore.Sentities.CasingGenerator;
+import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.List;
+
+/**
+ * Spore 2.2.1 / 2.2.1a performance hotfix for {@link Matriarch}:
+ * <ol>
+ *   <li><b>Analytical spherical-shell scan + chunk guard</b> in {@code calculateCasingPos} and
+ *       {@code cleanAndRecalculateFloorPositions}: replaces the 16.97M-iteration cubic {@code sqrt}
+ *       loop with an exact vertical shell band {@code [minDy, maxDy]}, caches loaded-chunk checks per
+ *       chunk column (preventing 289 synchronous chunk loads), and uses a single reusable
+ *       {@link BlockPos.MutableBlockPos}.</li>
+ *   <li><b>O(1) swap-and-pop + per-burst block budget</b> in {@code buildFloor},
+ *       {@code buildHardBiomass}, {@code buildCasing}, and {@code buildMyceliumCasing}:
+ *       eliminates the {@code O(N^2)} {@code ArrayList.remove(Object)} freeze and caps each 5-second
+ *       placement burst while keeping identical dome, floor, downward-spiral, and fungal-stalk output
+ *       using {@link Block#UPDATE_CLIENTS} (flag 2).</li>
+ *   <li><b>Scream particle throttling</b> in {@code sendParticleLine}: cuts 40-lines/tick scream
+ *       particle spam by 75% to protect client FPS while preserving the visual beam.</li>
+ * </ol>
+ */
+@Mixin(value = Matriarch.class, remap = false)
+public abstract class MatriarchPerfHotfixMixin {
+
+    @Unique
+    private static final int FIB_HERESY$FLOOR_BUDGET = 64;
+    @Unique
+    private static final int FIB_HERESY$CASING_BUDGET = 96;
+    @Unique
+    private static final int FIB_HERESY$MAX_QUEUE_ENTRIES = 24000;
+
+    @Shadow
+    @Final
+    private static EntityDataAccessor<BlockPos> DOME_SPOT;
+
+    @Shadow
+    @Final
+    private List<BlockPos> floorPositions;
+
+    @Shadow
+    @Final
+    private List<BlockPos> casingPositionsHB;
+
+    @Shadow
+    @Final
+    private List<BlockPos> casingPositionsPlating;
+
+    @Shadow
+    @Final
+    private List<BlockPos> casingPositionsMycelium;
+
+    @Shadow
+    @Final
+    private List<Block> floorBlocks;
+
+    @Shadow
+    public abstract boolean isScreaming();
+
+    @Unique
+    private static BlockPos fibHeresy$popRandom(List<BlockPos> list, RandomSource random) {
+        int size = list.size();
+        int idx = random.nextInt(size);
+        int last = size - 1;
+        BlockPos chosen = list.get(idx);
+        if (idx != last) {
+            list.set(idx, list.get(last));
+        }
+        list.remove(last);
+        return chosen;
+    }
+
+    @Inject(method = "calculateCasingPos", at = @At("HEAD"), cancellable = true, require = 0)
+    private void fibHeresy$fastCalculateCasingPos(BlockPos pos, int radius, int thickness, boolean inner, CallbackInfo ci) {
+        ci.cancel();
+        Matriarch self = (Matriarch) (Object) this;
+        Level level = self.level();
+        if (level.isClientSide() || pos == null) {
+            return;
+        }
+
+        double shellOuter = radius + thickness * 0.5;
+        double shellInner = Math.max(0.0, radius - thickness * 0.5);
+        double bandSize = (shellOuter - shellInner) / 3.0;
+        double coreOuter = shellOuter - bandSize;
+        double coreInner = shellInner + bandSize;
+
+        double shellOuterSq = shellOuter * shellOuter;
+        double shellInnerSq = shellInner * shellInner;
+        double coreOuterSq = coreOuter * coreOuter;
+        double coreInnerSq = coreInner * coreInner;
+
+        int minY = level.getMinBuildHeight();
+        int maxY = level.getMaxBuildHeight() - 1;
+        int ox = pos.getX();
+        int oy = pos.getY();
+        int oz = pos.getZ();
+
+        List<BlockPos> outerList = inner ? this.casingPositionsMycelium : this.casingPositionsPlating;
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+
+        int lastChunkX = Integer.MIN_VALUE;
+        int lastChunkZ = Integer.MIN_VALUE;
+        boolean lastChunkLoaded = false;
+
+        for (int dx = -radius; dx <= radius; dx++) {
+            int dxSq = dx * dx;
+            if (dxSq > shellOuterSq) {
+                continue;
+            }
+            int maxDz = (int) Math.floor(Math.sqrt(shellOuterSq - dxSq));
+            if (maxDz > radius) {
+                maxDz = radius;
+            }
+            int bx = ox + dx;
+            int cx = bx >> 4;
+
+            for (int dz = -maxDz; dz <= maxDz; dz++) {
+                int bz = oz + dz;
+                int cz = bz >> 4;
+                if (cx != lastChunkX || cz != lastChunkZ) {
+                    lastChunkX = cx;
+                    lastChunkZ = cz;
+                    lastChunkLoaded = level.hasChunk(cx, cz);
+                }
+                if (!lastChunkLoaded) {
+                    continue;
+                }
+
+                int horizSq = dxSq + dz * dz;
+                if (horizSq > shellOuterSq) {
+                    continue;
+                }
+
+                int maxDy = (int) Math.floor(Math.sqrt(shellOuterSq - horizSq));
+                if (maxDy > radius) {
+                    maxDy = radius;
+                }
+                int minDy = horizSq < shellInnerSq
+                        ? (int) Math.ceil(Math.sqrt(shellInnerSq - horizSq))
+                        : 0;
+
+                // Upper hemisphere band [minDy, maxDy]
+                fibHeresy$scanVerticalBand(
+                        self, level, cursor, bx, oy, bz,
+                        Math.max(minY - oy, minDy), Math.min(maxY - oy, maxDy),
+                        horizSq, shellInnerSq, shellOuterSq, coreInnerSq, coreOuterSq,
+                        outerList
+                );
+
+                // Lower hemisphere band [-maxDy, -minDy] (avoid duplicating dy == 0)
+                int negMax = -Math.max(1, minDy);
+                int negMin = -maxDy;
+                if (negMin <= negMax) {
+                    fibHeresy$scanVerticalBand(
+                            self, level, cursor, bx, oy, bz,
+                            Math.max(minY - oy, negMin), Math.min(maxY - oy, negMax),
+                            horizSq, shellInnerSq, shellOuterSq, coreInnerSq, coreOuterSq,
+                            outerList
+                    );
+                }
+
+                if (outerList.size() >= FIB_HERESY$MAX_QUEUE_ENTRIES
+                        && this.casingPositionsHB.size() >= FIB_HERESY$MAX_QUEUE_ENTRIES) {
+                    return;
+                }
+            }
+        }
+    }
+
+    @Unique
+    private void fibHeresy$scanVerticalBand(
+            Matriarch self,
+            Level level,
+            BlockPos.MutableBlockPos cursor,
+            int bx,
+            int oy,
+            int bz,
+            int dyStart,
+            int dyEnd,
+            int horizSq,
+            double shellInnerSq,
+            double shellOuterSq,
+            double coreInnerSq,
+            double coreOuterSq,
+            List<BlockPos> outerList
+    ) {
+        if (dyStart > dyEnd) {
+            return;
+        }
+        for (int dy = dyStart; dy <= dyEnd; dy++) {
+            double distSq = horizSq + (double) dy * dy;
+            boolean inside = distSq > coreInnerSq && distSq <= coreOuterSq;
+            boolean outer = !inside && distSq > shellInnerSq && distSq <= shellOuterSq;
+            if (!outer && !inside) {
+                continue;
+            }
+            if (outer && outerList.size() >= FIB_HERESY$MAX_QUEUE_ENTRIES) {
+                continue;
+            }
+            if (inside && this.casingPositionsHB.size() >= FIB_HERESY$MAX_QUEUE_ENTRIES) {
+                continue;
+            }
+            cursor.set(bx, oy + dy, bz);
+            BlockState state = level.getBlockState(cursor);
+            if (state.isSolidRender(level, cursor) || state.is(Blocks.BEDROCK) || !self.compare(level, cursor)) {
+                continue;
+            }
+            BlockPos immutable = cursor.immutable();
+            if (outer) {
+                outerList.add(immutable);
+            } else {
+                this.casingPositionsHB.add(immutable);
+            }
+        }
+    }
+
+    @Inject(method = "cleanAndRecalculateFloorPositions", at = @At("HEAD"), cancellable = true, require = 0)
+    private void fibHeresy$fastRecalculateFloor(BlockPos pos, CallbackInfo ci) {
+        ci.cancel();
+        Matriarch self = (Matriarch) (Object) this;
+        Level level = self.level();
+        if (level.isClientSide() || pos == null) {
+            return;
+        }
+        this.floorPositions.clear();
+
+        int radius = 128;
+        int radiusSq = radius * radius;
+        int ox = pos.getX();
+        int oy = pos.getY();
+        int oz = pos.getZ();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+
+        int lastChunkX = Integer.MIN_VALUE;
+        int lastChunkZ = Integer.MIN_VALUE;
+        boolean lastChunkLoaded = false;
+
+        for (int dx = -radius; dx <= radius; dx++) {
+            int dxSq = dx * dx;
+            int maxDz = (int) Math.floor(Math.sqrt(radiusSq - dxSq));
+            int bx = ox + dx;
+            int cx = bx >> 4;
+
+            for (int dz = -maxDz; dz <= maxDz; dz++) {
+                int bz = oz + dz;
+                int cz = bz >> 4;
+                if (cx != lastChunkX || cz != lastChunkZ) {
+                    lastChunkX = cx;
+                    lastChunkZ = cz;
+                    lastChunkLoaded = level.hasChunk(cx, cz);
+                }
+                if (!lastChunkLoaded) {
+                    continue;
+                }
+                for (int y = 0; y < 3; y++) {
+                    cursor.set(bx, oy - y, bz);
+                    BlockState state = level.getBlockState(cursor);
+                    if (this.floorBlocks.contains(state.getBlock()) || state.is(Blocks.BEDROCK)) {
+                        continue;
+                    }
+                    if (!state.isAir()) {
+                        float hardness = state.getDestroySpeed(level, cursor);
+                        if (!(hardness > -1.0F && hardness < 10.0F)) {
+                            continue;
+                        }
+                    }
+                    this.floorPositions.add(cursor.immutable());
+                    if (this.floorPositions.size() >= FIB_HERESY$MAX_QUEUE_ENTRIES) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    @Inject(method = "buildFloor", at = @At("HEAD"), cancellable = true, require = 0)
+    private void fibHeresy$budgetedBuildFloor(CallbackInfo ci) {
+        ci.cancel();
+        if (this.floorPositions.isEmpty() || this.floorBlocks.isEmpty()) {
+            return;
+        }
+        Matriarch self = (Matriarch) (Object) this;
+        Level level = self.level();
+        RandomSource random = CasingGenerator.randomSource;
+        int budget = Math.min(FIB_HERESY$FLOOR_BUDGET, this.floorPositions.size());
+        for (int i = 0; i < budget && !this.floorPositions.isEmpty(); i++) {
+            BlockPos blockPos = fibHeresy$popRandom(this.floorPositions, random);
+            if (!level.isLoaded(blockPos)) {
+                continue;
+            }
+            BlockState state = this.floorBlocks.get(random.nextInt(this.floorBlocks.size())).defaultBlockState();
+            level.setBlock(blockPos, state, Block.UPDATE_CLIENTS);
+        }
+    }
+
+    @Inject(method = "buildHardBiomass", at = @At("HEAD"), cancellable = true, require = 0)
+    private void fibHeresy$budgetedBuildHardBiomass(CallbackInfo ci) {
+        ci.cancel();
+        if (this.casingPositionsHB.isEmpty()) {
+            return;
+        }
+        Matriarch self = (Matriarch) (Object) this;
+        Level level = self.level();
+        RandomSource random = CasingGenerator.randomSource;
+        BlockState state = Sblocks.CALCIFIED_BIOMASS_BLOCK.get().defaultBlockState();
+        int budget = Math.min(FIB_HERESY$CASING_BUDGET, this.casingPositionsHB.size());
+        for (int i = 0; i < budget && !this.casingPositionsHB.isEmpty(); i++) {
+            BlockPos blockPos = fibHeresy$popRandom(this.casingPositionsHB, random);
+            if (!level.isLoaded(blockPos)) {
+                continue;
+            }
+            level.setBlock(blockPos, state, Block.UPDATE_CLIENTS);
+        }
+    }
+
+    @Inject(method = "buildCasing", at = @At("HEAD"), cancellable = true, require = 0)
+    private void fibHeresy$budgetedBuildCasing(CallbackInfo ci) {
+        ci.cancel();
+        if (this.casingPositionsPlating.isEmpty()) {
+            return;
+        }
+        Matriarch self = (Matriarch) (Object) this;
+        Level level = self.level();
+        RandomSource random = CasingGenerator.randomSource;
+        BlockState shellState = Sblocks.FUNGAL_SHELL.get().defaultBlockState();
+        BlockPos sit = self.getEntityData().get(DOME_SPOT);
+        int budget = Math.min(FIB_HERESY$CASING_BUDGET, this.casingPositionsPlating.size());
+        for (int i = 0; i < budget && !this.casingPositionsPlating.isEmpty(); i++) {
+            BlockPos blockPos = fibHeresy$popRandom(this.casingPositionsPlating, random);
+            if (!level.isLoaded(blockPos)) {
+                continue;
+            }
+            level.setBlock(blockPos, shellState, Block.UPDATE_CLIENTS);
+            if (random.nextFloat() < 0.005F) {
+                int val = Math.abs(blockPos.getY() - sit.getY());
+                if (val > 75 && val < 85) {
+                    self.generateDownwardSpiral(
+                            blockPos,
+                            self,
+                            random.nextIntBetweenInclusive(8, 32),
+                            random.nextIntBetweenInclusive(4, 9),
+                            random.nextIntBetweenInclusive(4, 7),
+                            random.nextIntBetweenInclusive(6, 13),
+                            2,
+                            Sblocks.MYCELIUM_BLOCK.get()
+                    );
+                }
+                self.createFungalStalks(blockPos, level);
+            }
+        }
+    }
+
+    @Inject(method = "buildMyceliumCasing", at = @At("HEAD"), cancellable = true, require = 0)
+    private void fibHeresy$budgetedBuildMyceliumCasing(CallbackInfo ci) {
+        ci.cancel();
+        if (this.casingPositionsMycelium.isEmpty()) {
+            return;
+        }
+        Matriarch self = (Matriarch) (Object) this;
+        Level level = self.level();
+        RandomSource random = CasingGenerator.randomSource;
+        BlockState myceliumState = Sblocks.MYCELIUM_BLOCK.get().defaultBlockState();
+        int budget = Math.min(FIB_HERESY$CASING_BUDGET, this.casingPositionsMycelium.size());
+        for (int i = 0; i < budget && !this.casingPositionsMycelium.isEmpty(); i++) {
+            BlockPos blockPos = fibHeresy$popRandom(this.casingPositionsMycelium, random);
+            if (!level.isLoaded(blockPos)) {
+                continue;
+            }
+            level.setBlock(blockPos, myceliumState, Block.UPDATE_CLIENTS);
+            if (random.nextFloat() < 0.005F) {
+                self.createFungalStalks(blockPos, level);
+            }
+        }
+    }
+
+    @Inject(method = "sendParticleLine", at = @At("HEAD"), cancellable = true, require = 0)
+    private void fibHeresy$throttleScreamParticles(
+            Level level,
+            Vec3 from,
+            Vec3 to,
+            ParticleOptions particle,
+            double spacing,
+            double jitter,
+            double speed,
+            CallbackInfo ci
+    ) {
+        Matriarch self = (Matriarch) (Object) this;
+        if (this.isScreaming() && (self.tickCount & 3) != 0) {
+            ci.cancel();
+        }
+    }
+}

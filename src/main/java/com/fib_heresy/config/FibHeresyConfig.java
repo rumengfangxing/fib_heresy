@@ -11,6 +11,8 @@ public final class FibHeresyConfig {
 
     public static final ForgeConfigSpec.BooleanValue MATRIARCH_DYNAMIC_DAMAGE_CAP_ENABLED;
     public static final ForgeConfigSpec.DoubleValue MATRIARCH_DAMAGE_CAP_PERCENT;
+    public static final ForgeConfigSpec.BooleanValue MATRIARCH_VBO_CACHE_ENABLED;
+    public static final ForgeConfigSpec.IntValue MATRIARCH_VBO_REBUILD_INTERVAL;
     public static final ForgeConfigSpec.IntValue MATRIARCH_COOLING_TENDRIL_STRIDE;
     public static final ForgeConfigSpec.BooleanValue MATRIARCH_DISABLE_SHADOW;
 
@@ -27,9 +29,17 @@ public final class FibHeresyConfig {
                 .comment("Maximum percentage of Matriarch's current max health that a single hit can deal (default: 5.0 = 5%).")
                 .defineInRange("damageCapPercent", 5.0D, 0.5D, 100.0D);
 
+        MATRIARCH_VBO_CACHE_ENABLED = builder
+                .comment("Bakes Matriarch's static base, body segments, face, and 12 cooling tendrils into GPU VertexBuffers (VBOs) rebuilt at tick rate instead of every render frame. Automatically falls back when Iris/Oculus shaders are active.")
+                .define("enableMatriarchVboCache", true);
+
+        MATRIARCH_VBO_REBUILD_INTERVAL = builder
+                .comment("How many game ticks between GPU VBO animation updates for Matriarch (1 = 20 Hz full native IK smoothness, 2 = 10 Hz for extra FPS on low-end CPUs).")
+                .defineInRange("vboRebuildIntervalTicks", 1, 1, 4);
+
         MATRIARCH_COOLING_TENDRIL_STRIDE = builder
-                .comment("Client render segment merge stride for Matriarch's 12 cooling tendrils (1 = vanilla 349 segments, 2 = 2x merged ~175 segments, 3 = 3x merged for max FPS).")
-                .defineInRange("coolingTendrilRenderStride", 2, 1, 4);
+                .comment("Segment merge stride for Matriarch's 12 cooling tendrils (1 = full smooth vanilla 349 segments, 2 = 2x merged for ultra-low-end GPUs).")
+                .defineInRange("coolingTendrilRenderStride", 1, 1, 4);
 
         MATRIARCH_DISABLE_SHADOW = builder
                 .comment("Disables Matriarch's 12-block radius entity shadow to avoid ~1,250 block-shape lookups per frame.")

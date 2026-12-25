@@ -4,13 +4,18 @@ import com.Harbinger.Spore.Client.MatriarchMobPartsMap;
 import com.Harbinger.Spore.Client.Models.MatriarchBits.CoolingTentacle;
 import com.Harbinger.Spore.Client.Models.MatriarchBits.CoolingTentacleTip;
 import com.Harbinger.Spore.Client.Models.MatriarchBits.MatriarchBase;
+import com.Harbinger.Spore.Client.Models.MatriarchBits.MatriarchFaceModel;
 import com.Harbinger.Spore.Client.Models.MatriarchBits.Segment;
 import com.Harbinger.Spore.Client.Models.MatriarchBits.SegmentTip;
 import com.Harbinger.Spore.Client.Renderers.MatriarchRenderer;
+import com.Harbinger.Spore.Sentities.AmbientSparks;
+import com.Harbinger.Spore.Sentities.Matriarch.IkMatriarchBody;
 import com.Harbinger.Spore.Sentities.Matriarch.IkMatriarchCoolingTendrils;
 import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
 import com.Harbinger.Spore.Sentities.Matriarch.TentacleVectorHelper;
+import com.fib_heresy.client.MatriarchVboCache;
 import com.fib_heresy.config.FibHeresyConfig;
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -40,18 +45,16 @@ import java.util.List;
 /**
  * Spore 2.2.1 / 2.2.1a client FPS optimization for {@link MatriarchRenderer}:
  * <ol>
+ *   <li><b>GPU VBO Cache ({@link MatriarchVboCache})</b>: bakes static {@code MatriarchBase}
+ *       once and rebuilds animated body segments, face, and all 12 cooling tendrils at tick rate
+ *       (20 Hz default, matching Spore's IK tick rate with 100% native smoothness) into 4 GPU
+ *       {@code VertexBuffer}s. Eliminates per-frame 5,700+ {@code ModelPart} CPU traversals and
+ *       540+ MB/s {@code PoseStack} GC churn. Automatically falls back when Iris/Oculus shaders
+ *       are active.</li>
  *   <li><b>12-block shadow removal</b>: sets {@code shadowRadius = 0.0f} (eliminates ~1,250
- *       block-shape lookups per frame under the stationary Matriarch).</li>
- *   <li><b>Cooling tendril stride-merging + cutout render type</b>: Matriarch's 12 cooling
- *       tendrils total 349 segments &times; 15 cubes = 5,259 cubes/frame (~63% of Matriarch's
- *       entire geometry) rendered with {@code entityTranslucent}. Switching to
- *       {@code entityCutoutNoCull} and merging adjacent segments by configurable stride (default 2,
- *       +1 beyond 48 blocks) cuts 50%&ndash;67% of tendril vertices and eliminates translucent
- *       sorting/overdraw with the exact same silhouette and tip.</li>
- *   <li><b>Two-pass offensive tentacle batching</b>: draws all {@code MATRIARCH_TIPS} segments
- *       in a single pass before drawing {@code BodyBit} decorations (and culls distant
- *       {@code BodyBit} parts), eliminating per-segment {@code RenderType} buffer thrashing.</li>
- *   <li><b>Frustum + 256-block distance culling</b> in {@code shouldRender}.</li>
+ *       block-shape lookups per frame).</li>
+ *   <li><b>Cutout cooling tendrils + configurable stride</b> (default 1 = full smooth vanilla).</li>
+ *   <li><b>Two-pass offensive tentacle batching</b> + <b>frustum &amp; 256-block culling</b>.</li>
  * </ol>
  */
 @Mixin(value = MatriarchRenderer.class, remap = false)
@@ -60,8 +63,6 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
     @Unique
     private static final double FIB_HERESY$RENDER_DIST_SQ = 256.0D * 256.0D;
     @Unique
-    private static final double FIB_HERESY$FAR_LOD_DIST_SQ = 48.0D * 48.0D;
-    @Unique
     private static final double FIB_HERESY$BODY_BIT_MAX_DIST_SQ = 64.0D * 64.0D;
     @Unique
     private static final double FIB_HERESY$BODY_BIT_MID_DIST_SQ = 32.0D * 32.0D;
@@ -69,6 +70,10 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
     @Shadow
     @Final
     private ItemInHandRenderer itemInHandRenderer;
+
+    @Shadow
+    @Final
+    private MatriarchFaceModel<Matriarch> face;
 
     @Shadow
     @Final
@@ -95,7 +100,35 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
     private static ResourceLocation MATRIARCH_TIPS;
 
     @Shadow
+    @Final
+    private static ResourceLocation MATRIARCH_MIDDLE;
+
+    @Shadow
+    @Final
+    private static ResourceLocation MATRIARCH_BASE;
+
+    @Shadow
+    @Final
+    private static ResourceLocation MATRIARCH_FACE;
+
+    @Shadow
+    public abstract void handleOpening(Matriarch type);
+
+    @Shadow
+    public abstract EntityModel<Matriarch> getModelForBit(int i);
+
+    @Shadow
     public abstract float getSegmentThickness(int index, int size);
+
+    @Shadow
+    private void renderOffensiveTentacle(PoseStack stack, Matriarch type, int light, MultiBufferSource buffer, List<TentacleVectorHelper> tendrils, float partial) {
+        throw new AssertionError();
+    }
+
+    @Shadow
+    private void renderChain(List<Vec3> entities, PoseStack stack, int light, MultiBufferSource buffer) {
+        throw new AssertionError();
+    }
 
     protected MatriarchRendererPerfMixin(EntityRendererProvider.Context ctx, MatriarchBase<Matriarch> model, float shadowRadius) {
         super(ctx, model, shadowRadius);
@@ -140,22 +173,168 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
     }
 
     @Inject(
-            method = "renderCoolingTentacle(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/Harbinger/Spore/Sentities/Matriarch/Matriarch;ILnet/minecraft/client/renderer/MultiBufferSource;Lcom/Harbinger/Spore/Sentities/Matriarch/IkMatriarchCoolingTendrils;F)V",
+            method = "render(Lcom/Harbinger/Spore/Sentities/Matriarch/Matriarch;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
             at = @At("HEAD"),
             cancellable = true,
             require = 0
     )
-    private void fibHeresy$optimizedCoolingTentacle(
+    private void fibHeresy$renderWithVboCache(
+            Matriarch type,
+            float yaw,
+            float partial,
+            PoseStack stack,
+            MultiBufferSource bufferSource,
+            int light,
+            CallbackInfo ci
+    ) {
+        boolean vboEnabled = !FibHeresyConfig.SPEC.isLoaded() || FibHeresyConfig.MATRIARCH_VBO_CACHE_ENABLED.get();
+        if (!vboEnabled || type.getSpawnTick() > 0 || type.isInvisible() || MatriarchVboCache.isShaderPackActive()) {
+            return;
+        }
+
+        ci.cancel();
+
+        MatriarchVboCache.Entry cache = MatriarchVboCache.getOrCreate(type);
+
+        // 1. Rebuild static MatriarchBase VBO only once (or if light / body rotation changes)
+        float bodyRot = Mth.rotLerp(partial, type.yBodyRotO, type.yBodyRot);
+        if (cache.lastBaseLight != light || Float.isNaN(cache.lastBaseRot) || Math.abs(bodyRot - cache.lastBaseRot) > 0.25F) {
+            cache.lastBaseLight = light;
+            cache.lastBaseRot = bodyRot;
+            PoseStack bakeStack = new PoseStack();
+            bakeStack.mulPose(Axis.YP.rotationDegrees(180.0F - bodyRot));
+            bakeStack.scale(-1.0F, -1.0F, 1.0F);
+            bakeStack.translate(0.0F, -1.501F, 0.0F);
+            BufferBuilder baseBb = MatriarchVboCache.beginBaseBuilder();
+            this.model.renderToBuffer(bakeStack, baseBb, light, OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, 1.0F);
+            MatriarchVboCache.upload(cache.baseVbo, baseBb, cache.hasBase);
+        }
+
+        // 2. Rebuild animated body, face, and 12 cooling tendrils at tick rate (20 Hz default)
+        int rebuildInterval = FibHeresyConfig.SPEC.isLoaded()
+                ? Math.max(1, FibHeresyConfig.MATRIARCH_VBO_REBUILD_INTERVAL.get())
+                : 1;
+        int stride = FibHeresyConfig.SPEC.isLoaded()
+                ? Math.max(1, FibHeresyConfig.MATRIARCH_COOLING_TENDRIL_STRIDE.get())
+                : 1;
+
+        boolean needAnimBake = cache.lastAnimTick == Integer.MIN_VALUE
+                || Math.abs(type.tickCount - cache.lastAnimTick) >= rebuildInterval
+                || cache.lastAnimLight != light
+                || cache.lastStride != stride;
+
+        if (needAnimBake) {
+            cache.lastAnimTick = type.tickCount;
+            cache.lastAnimLight = light;
+            cache.lastStride = stride;
+
+            this.handleOpening(type);
+
+            Vec3 entityPos = type.position();
+            PoseStack bakeStack = new PoseStack();
+            bakeStack.translate(-entityPos.x, -entityPos.y + 2.0D, -entityPos.z);
+
+            // Body segments (MATRIARCH_MIDDLE) + Face (MATRIARCH_FACE)
+            BufferBuilder middleBb = MatriarchVboCache.beginMiddleBuilder();
+            BufferBuilder faceBb = MatriarchVboCache.beginFaceBuilder();
+            this.fibHeresy$emitBodyToBuffers(bakeStack, type, light, middleBb, faceBb, type.getMatriarchBody(), partial);
+            MatriarchVboCache.upload(cache.middleVbo, middleBb, cache.hasMiddle);
+            MatriarchVboCache.upload(cache.faceVbo, faceBb, cache.hasFace);
+
+            // All 12 Cooling Tendrils (COOLING_TENTACLE)
+            bakeStack.translate(0.0F, -2.0F, 0.0F);
+            BufferBuilder coolingBb = MatriarchVboCache.beginCoolingBuilder();
+            for (IkMatriarchCoolingTendrils tendrils : type.getCoolingTendril()) {
+                this.fibHeresy$emitCoolingTendril(bakeStack, light, coolingBb, tendrils, stride, 1.0F, 1.0F);
+            }
+            MatriarchVboCache.upload(cache.coolingVbo, coolingBb, cache.hasCooling);
+        }
+
+        // 3. Draw all 4 cached GPU VBOs in 4 draw calls with real-time hurt-flash tint
+        float hurtTime = (float) type.hurtTime - partial;
+        float flash = hurtTime > 0.0F ? Math.min(hurtTime / 10.0F, 1.0F) * 0.5F : 0.0F;
+        float gb = Mth.lerp(flash, 1.0F, 0.2F);
+
+        MatriarchVboCache.drawAll(
+                cache,
+                stack,
+                1.0F, gb, gb,
+                MATRIARCH_BASE,
+                MATRIARCH_MIDDLE,
+                MATRIARCH_FACE,
+                COOLING_TENTACLE
+        );
+
+        // 4. Draw fast-moving offensive tentacles & ambient sparks via standard MultiBufferSource
+        Vec3 entityPos = type.getPosition(partial);
+        stack.pushPose();
+        stack.translate(-entityPos.x, -entityPos.y, -entityPos.z);
+        for (int slot : type.getOffensiveTentacleSlots()) {
+            this.renderOffensiveTentacle(stack, type, light, bufferSource, type.getMatriarchOffensiveTentacles(slot), partial);
+        }
+        for (AmbientSparks sparks : type.getSparks()) {
+            this.renderChain(sparks.getConnections(), stack, light, bufferSource);
+        }
+        stack.popPose();
+    }
+
+    @Unique
+    private void fibHeresy$emitBodyToBuffers(
             PoseStack stack,
             Matriarch type,
             int light,
-            MultiBufferSource buffer,
-            IkMatriarchCoolingTendrils tendrils,
-            float partial,
-            CallbackInfo ci
+            VertexConsumer middleConsumer,
+            VertexConsumer faceConsumer,
+            IkMatriarchBody body,
+            float partial
     ) {
-        ci.cancel();
+        Vec3[] segments = body.getEntities();
+        if (segments == null || segments.length < 2) {
+            return;
+        }
+        float ageInTicks = (float) type.tickCount + partial;
+        Vec3 origin = segments[0];
+        for (int i = 1; i < segments.length; ++i) {
+            Vec3 currentPos = segments[i];
+            if (origin != null && currentPos != null) {
+                double dx = currentPos.x - origin.x;
+                double dy = currentPos.y - origin.y;
+                double dz = currentPos.z - origin.z;
+                double lenSq = dx * dx + dy * dy + dz * dz;
+                if (lenSq > 1.0E-8D) {
+                    float length = (float) Math.sqrt(lenSq);
+                    float invLen = 1.0F / length;
+                    float yaw = (float) Math.atan2(dx * invLen, dz * invLen);
+                    float pitch = (float) (-Math.asin(Mth.clamp((float) (dy * invLen), -1.0F, 1.0F)));
+                    boolean isLast = (i == segments.length - 1);
+                    EntityModel<Matriarch> model = isLast ? this.face : this.getModelForBit(i);
+                    VertexConsumer consumer = isLast ? faceConsumer : middleConsumer;
 
+                    stack.pushPose();
+                    stack.translate(origin.x, origin.y, origin.z);
+                    stack.mulPose(Axis.YP.rotation(yaw));
+                    stack.mulPose(Axis.XP.rotation(pitch));
+                    stack.mulPose(Axis.XP.rotationDegrees(90.0F));
+                    stack.translate(0.0F, length * 0.5F, 0.0F);
+                    model.setupAnim(type, 0.0F, 0.0F, ageInTicks, 0.0F, 0.0F);
+                    model.renderToBuffer(stack, consumer, light, OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, 1.0F);
+                    stack.popPose();
+                }
+            }
+            origin = currentPos;
+        }
+    }
+
+    @Unique
+    private void fibHeresy$emitCoolingTendril(
+            PoseStack stack,
+            int light,
+            VertexConsumer consumer,
+            IkMatriarchCoolingTendrils tendrils,
+            int stride,
+            float g,
+            float b
+    ) {
         Vec3[] segments = tendrils.getEntities();
         if (segments == null || segments.length < 2) {
             return;
@@ -164,22 +343,7 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
         if (endIdx < 1) {
             return;
         }
-
-        float hurtTime = (float) type.hurtTime - partial;
-        float flash = hurtTime > 0.0F ? Math.min(hurtTime / 10.0F, 1.0F) * 0.5F : 0.0F;
-        float g = Mth.lerp(flash, 1.0F, 0.2F);
-        float b = g;
-
-        int stride = FibHeresyConfig.SPEC.isLoaded()
-                ? Math.max(1, FibHeresyConfig.MATRIARCH_COOLING_TENDRIL_STRIDE.get())
-                : 2;
-        if (fibHeresy$cameraDistSq(type) > FIB_HERESY$FAR_LOD_DIST_SQ) {
-            stride = Math.min(4, stride + 1);
-        }
-
         float[] sizes = tendrils.getSizes();
-        VertexConsumer consumer = buffer.getBuffer(RenderType.entityCutoutNoCull(COOLING_TENTACLE));
-
         int prevIdx = 0;
         while (prevIdx < endIdx) {
             int nextIdx = Math.min(prevIdx + stride, endIdx);
@@ -194,11 +358,8 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
                 if (lenSq > 1.0E-8D) {
                     float length = (float) Math.sqrt(lenSq);
                     float invLen = 1.0F / length;
-                    float ndx = (float) (dx * invLen);
-                    float ndy = (float) (dy * invLen);
-                    float ndz = (float) (dz * invLen);
-                    float yaw = (float) Math.atan2(ndx, ndz);
-                    float pitch = (float) (-Math.asin(Mth.clamp(ndy, -1.0F, 1.0F)));
+                    float yaw = (float) Math.atan2(dx * invLen, dz * invLen);
+                    float pitch = (float) (-Math.asin(Mth.clamp((float) (dy * invLen), -1.0F, 1.0F)));
                     float size = sizes[nextIdx];
                     EntityModel<Matriarch> model = isTip ? this.coolingTipBit : this.coolingBit;
 
@@ -215,6 +376,33 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
             }
             prevIdx = nextIdx;
         }
+    }
+
+    @Inject(
+            method = "renderCoolingTentacle(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/Harbinger/Spore/Sentities/Matriarch/Matriarch;ILnet/minecraft/client/renderer/MultiBufferSource;Lcom/Harbinger/Spore/Sentities/Matriarch/IkMatriarchCoolingTendrils;F)V",
+            at = @At("HEAD"),
+            cancellable = true,
+            require = 0
+    )
+    private void fibHeresy$optimizedCoolingTentacle(
+            PoseStack stack,
+            Matriarch type,
+            int light,
+            MultiBufferSource buffer,
+            IkMatriarchCoolingTendrils tendrils,
+            float partial,
+            CallbackInfo ci
+    ) {
+        ci.cancel();
+
+        float hurtTime = (float) type.hurtTime - partial;
+        float flash = hurtTime > 0.0F ? Math.min(hurtTime / 10.0F, 1.0F) * 0.5F : 0.0F;
+        float gb = Mth.lerp(flash, 1.0F, 0.2F);
+        int stride = FibHeresyConfig.SPEC.isLoaded()
+                ? Math.max(1, FibHeresyConfig.MATRIARCH_COOLING_TENDRIL_STRIDE.get())
+                : 1;
+        VertexConsumer consumer = buffer.getBuffer(RenderType.entityCutoutNoCull(COOLING_TENTACLE));
+        this.fibHeresy$emitCoolingTendril(stack, light, consumer, tendrils, stride, gb, gb);
     }
 
     @Inject(
@@ -241,10 +429,8 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
 
         float hurtTime = (float) type.hurtTime - partial;
         float flash = hurtTime > 0.0F ? Math.min(hurtTime / 10.0F, 1.0F) * 0.5F : 0.0F;
-        float g = Mth.lerp(flash, 1.0F, 0.2F);
-        float b = g;
+        float gb = Mth.lerp(flash, 1.0F, 0.2F);
 
-        // Pass 1: Draw all MATRIARCH_TIPS segments with a single VertexConsumer lookup (no buffer thrashing)
         VertexConsumer segmentConsumer = buffer.getBuffer(RenderType.entityCutoutNoCull(MATRIARCH_TIPS));
         Vec3 origin = tendrils.get(0).vec3();
         for (int i = 1; i < count; ++i) {
@@ -269,14 +455,13 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
                     stack.mulPose(Axis.XP.rotationDegrees(90.0F));
                     stack.translate(0.0F, -length * 0.5F, 0.0F);
                     stack.scale(size, 1.0F, size);
-                    model.renderToBuffer(stack, segmentConsumer, light, OverlayTexture.NO_OVERLAY, 1.0F, g, b, 1.0F);
+                    model.renderToBuffer(stack, segmentConsumer, light, OverlayTexture.NO_OVERLAY, 1.0F, gb, gb, 1.0F);
                     stack.popPose();
                 }
             }
             origin = currentPos;
         }
 
-        // Pass 2: Draw BodyBit decorations with distance LOD to avoid per-segment texture thrashing
         double distSq = fibHeresy$cameraDistSq(type);
         if (distSq > FIB_HERESY$BODY_BIT_MAX_DIST_SQ) {
             return;

@@ -1,16 +1,21 @@
 package com.fib_heresy.mixin.spore;
 
 import com.Harbinger.Spore.Core.Sblocks;
+import com.Harbinger.Spore.ExtremelySusThings.Utilities;
+import com.Harbinger.Spore.Sentities.AmbientSparks;
 import com.Harbinger.Spore.Sentities.CasingGenerator;
+import com.Harbinger.Spore.Sentities.Fungoid.Worker;
 import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,6 +25,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -28,15 +34,17 @@ import java.util.List;
  *   <li><b>Analytical spherical-shell scan + chunk guard</b> in {@code calculateCasingPos} and
  *       {@code cleanAndRecalculateFloorPositions}: replaces the 16.97M-iteration cubic {@code sqrt}
  *       loop with an exact vertical shell band {@code [minDy, maxDy]}, caches loaded-chunk checks per
- *       chunk column (preventing 289 synchronous chunk loads), and uses a single reusable
- *       {@link BlockPos.MutableBlockPos}.</li>
+ *       chunk column, and uses a single reusable {@link BlockPos.MutableBlockPos}.</li>
  *   <li><b>O(1) swap-and-pop + per-burst block budget</b> in {@code buildFloor},
  *       {@code buildHardBiomass}, {@code buildCasing}, and {@code buildMyceliumCasing}:
  *       eliminates the {@code O(N^2)} {@code ArrayList.remove(Object)} freeze and caps each 5-second
  *       placement burst while keeping identical dome, floor, downward-spiral, and fungal-stalk output
  *       using {@link Block#UPDATE_CLIENTS} (flag 2).</li>
- *   <li><b>Scream particle throttling</b> in {@code sendParticleLine}: cuts 40-lines/tick scream
- *       particle spam by 75% to protect client FPS while preserving the visual beam.</li>
+ *   <li><b>Scream particle throttling</b> in {@code sendParticleLine} (75% reduction) and
+ *       <b>clientSparks cap (max 12)</b> in {@code addSpark} to prevent 8GB RAM GC storms.</li>
+ *   <li><b>Worker journey chunk-load cap</b> in {@code sendFungoidsAround}: filters targets via
+ *       {@code TARGET_SELECTOR} and caps simultaneous 2,000-block chunk-loading Worker expeditions to
+ *       2 per Matriarch (preventing 250+ force-loaded chunks OOM on 8GB RAM).</li>
  * </ol>
  */
 @Mixin(value = Matriarch.class, remap = false)
@@ -48,6 +56,10 @@ public abstract class MatriarchPerfHotfixMixin {
     private static final int FIB_HERESY$CASING_BUDGET = 96;
     @Unique
     private static final int FIB_HERESY$MAX_QUEUE_ENTRIES = 24000;
+    @Unique
+    private static final int FIB_HERESY$MAX_CLIENT_SPARKS = 12;
+    @Unique
+    private static final int FIB_HERESY$MAX_JOURNEY_WORKERS = 2;
 
     @Shadow
     @Final
@@ -74,6 +86,9 @@ public abstract class MatriarchPerfHotfixMixin {
     private List<Block> floorBlocks;
 
     @Shadow
+    protected List<AmbientSparks> clientSparks;
+
+    @Shadow
     public abstract boolean isScreaming();
 
     @Unique
@@ -87,6 +102,62 @@ public abstract class MatriarchPerfHotfixMixin {
         }
         list.remove(last);
         return chosen;
+    }
+
+    @Inject(method = "addSpark", at = @At("HEAD"), require = 0)
+    private void fibHeresy$capClientSparks(Vec3 start, Vec3 end, CallbackInfo ci) {
+        while (this.clientSparks.size() >= FIB_HERESY$MAX_CLIENT_SPARKS) {
+            this.clientSparks.remove(0);
+        }
+    }
+
+    @Inject(method = "sendFungoidsAround", at = @At("HEAD"), cancellable = true, require = 0)
+    private void fibHeresy$capWorkerJourneys(List<LivingEntity> targets, CallbackInfo ci) {
+        ci.cancel();
+        Matriarch self = (Matriarch) (Object) this;
+        Level level = self.level();
+        AABB aabb = self.getBoundingBox().inflate(64.0);
+        List<Worker> workers = level.getEntitiesOfClass(Worker.class, aabb);
+        if (workers.isEmpty()) {
+            return;
+        }
+
+        List<LivingEntity> validTargets = new ArrayList<>();
+        if (targets != null && !targets.isEmpty()) {
+            for (LivingEntity entity : targets) {
+                if (entity != null && Utilities.TARGET_SELECTOR.Test(entity)) {
+                    validTargets.add(entity);
+                }
+            }
+        }
+
+        List<Worker> assigned = new ArrayList<>(workers.size());
+        int activeJourneys = 0;
+        if (!validTargets.isEmpty()) {
+            RandomSource rng = self.getRandom();
+            for (Worker worker : workers) {
+                if (worker.getJourney()) {
+                    activeJourneys++;
+                    continue;
+                }
+                LivingEntity chosen = validTargets.get(rng.nextInt(validTargets.size()));
+                worker.setCheckPosition(chosen.getOnPos());
+                assigned.add(worker);
+            }
+        }
+
+        if (assigned.size() > 10 && activeJourneys < FIB_HERESY$MAX_JOURNEY_WORKERS) {
+            int toDispatch = FIB_HERESY$MAX_JOURNEY_WORKERS - activeJourneys;
+            for (Worker worker : assigned) {
+                if (toDispatch <= 0) {
+                    break;
+                }
+                Vec3 dest = Utilities.generatePositionAwayCY(self.position(), 2000.0);
+                worker.setJourney(true);
+                worker.setCheckPosition(new BlockPos((int) dest.x, (int) dest.y, (int) dest.z));
+                toDispatch--;
+            }
+        }
     }
 
     @Inject(method = "calculateCasingPos", at = @At("HEAD"), cancellable = true, require = 0)
@@ -159,7 +230,6 @@ public abstract class MatriarchPerfHotfixMixin {
                         ? (int) Math.ceil(Math.sqrt(shellInnerSq - horizSq))
                         : 0;
 
-                // Upper hemisphere band [minDy, maxDy]
                 fibHeresy$scanVerticalBand(
                         self, level, cursor, bx, oy, bz,
                         Math.max(minY - oy, minDy), Math.min(maxY - oy, maxDy),
@@ -167,7 +237,6 @@ public abstract class MatriarchPerfHotfixMixin {
                         outerList
                 );
 
-                // Lower hemisphere band [-maxDy, -minDy] (avoid duplicating dy == 0)
                 int negMax = -Math.max(1, minDy);
                 int negMin = -maxDy;
                 if (negMin <= negMax) {

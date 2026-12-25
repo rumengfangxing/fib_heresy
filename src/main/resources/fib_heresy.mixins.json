@@ -5,14 +5,18 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "fib_heresy.refmap.json",
   "mixins": [
-    "spore.MatriarchOrganoidPosMixin",
+    "spore.CasingGeneratorPerfMixin",
     "spore.MatriarchEventsHotfixMixin",
+    "spore.MatriarchOrganoidPosMixin",
     "spore.MatriarchPerfHotfixMixin",
+    "spore.MatriarchStoragePerfMixin",
+    "spore.MatriarchTentaclesPerfMixin",
     "spore.PlayerTrackerTickMixin"
   ],
   "client": [
     "CameraMixin",
-    "GameRendererMixin"
+    "GameRendererMixin",
+    "spore.MatriarchRendererPerfMixin"
   ],
   "injectors": {
     "defaultRequire": 1

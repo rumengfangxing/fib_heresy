@@ -23,6 +23,9 @@ public final class ModSounds {
     public static final RegistryObject<SoundEvent> HOUND_HURT = register("entity.hound.hurt");
     public static final RegistryObject<SoundEvent> HOUND_DEATH = register("entity.hound.death");
 
+    public static final RegistryObject<SoundEvent> GAS_ARMING = register("entity.gas.arming");
+    public static final RegistryObject<SoundEvent> GAS_BURST = register("entity.gas.burst");
+
     public static final RegistryObject<SoundEvent> DISORIENTATION_PULSE = register("effect.disorientation.pulse");
 
     private static RegistryObject<SoundEvent> register(String name) {

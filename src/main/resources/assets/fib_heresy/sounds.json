@@ -39,8 +39,21 @@
     "subtitle": "subtitles.fib_heresy.entity.hound.death",
     "sounds": ["fib_heresy:entity/hound_death"]
   },
+  "entity.gas.arming": {
+    "subtitle": "subtitles.fib_heresy.entity.gas.arming",
+    "sounds": ["fib_heresy:entity/gas_arming"]
+  },
+  "entity.gas.burst": {
+    "subtitle": "subtitles.fib_heresy.entity.gas.burst",
+    "sounds": ["fib_heresy:entity/gas_burst"]
+  },
   "effect.disorientation.pulse": {
     "subtitle": "subtitles.fib_heresy.effect.disorientation.pulse",
-    "sounds": ["fib_heresy:entity/disorientation_pulse"]
+    "sounds": [
+      { "name": "fib_heresy:effect/disorientation_splice_1", "weight": 3 },
+      { "name": "fib_heresy:effect/disorientation_splice_2", "weight": 2 },
+      { "name": "fib_heresy:effect/disorientation_splice_3", "weight": 2 },
+      { "name": "fib_heresy:effect/disorientation_splice_4", "weight": 2 }
+    ]
   }
 }

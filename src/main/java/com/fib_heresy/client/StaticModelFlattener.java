@@ -44,6 +44,8 @@ public final class StaticModelFlattener {
     private static Field polygonVerticesField;
     private static Field polygonNormalField;
     private static Field vertexPosField;
+    private static Field embeddiumSimpleCuboidField;
+    private static int clearedSimpleCuboidCount = 0;
 
     private StaticModelFlattener() {}
 
@@ -59,11 +61,28 @@ public final class StaticModelFlattener {
             polygonVerticesField = findFieldWithFallback(polygonClass, "f_104359_", "vertices");
             polygonNormalField = findFieldWithFallback(polygonClass, "f_104360_", "normal");
             vertexPosField = findFieldWithFallback(vertexClass, "f_104371_", "pos");
+            embeddiumSimpleCuboidField = findEmbeddiumSimpleCuboidField();
             reflectionAvailable = true;
         } catch (Throwable t) {
             LOGGER.warn("Failed to initialize ModelPart reflection; static model flattening disabled.", t);
             reflectionAvailable = false;
         }
+    }
+
+    private static Field findEmbeddiumSimpleCuboidField() {
+        for (Field f : ModelPart.Cube.class.getDeclaredFields()) {
+            String name = f.getName();
+            if (name.contains("simpleCuboid") || name.equals("embeddium$simpleCuboid")) {
+                try {
+                    f.setAccessible(true);
+                    LOGGER.info("Detected Emberbium/Embeddium ModelPart.Cube field '{}' — will clear on baked cubes to prevent fallback explosion.", name);
+                    return f;
+                } catch (Throwable t) {
+                    LOGGER.warn("Found '{}' on ModelPart.Cube but could not setAccessible.", name, t);
+                }
+            }
+        }
+        return null;
     }
 
     private static Field findFieldWithFallback(Class<?> clazz, String srgName, String mojmapName) throws NoSuchFieldException {
@@ -239,6 +258,15 @@ public final class StaticModelFlattener {
                         }
                     }
                 }
+                if (embeddiumSimpleCuboidField != null) {
+                    // Emberbium/Embeddium's fast_render ModelPartMixin reads embeddium$simpleCuboid
+                    // (cached at Cube.<init> in pre-flattened local space) instead of cube.polygons
+                    // whenever AcceleratedRendering falls back to vanilla/Sodium rendering.
+                    // Clearing it forces Emberbium to call cube.compile(), which renders our exact
+                    // transformed polygons with zero visual corruption.
+                    embeddiumSimpleCuboidField.set(cube, null);
+                    clearedSimpleCuboidCount++;
+                }
                 outCubes.add(cube);
             }
         }
@@ -248,6 +276,10 @@ public final class StaticModelFlattener {
         }
 
         poseStack.popPose();
+    }
+
+    public static int getClearedSimpleCuboidCount() {
+        return clearedSimpleCuboidCount;
     }
 
     public static int countParts(ModelPart root) {

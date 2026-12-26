@@ -25,8 +25,10 @@ import java.util.Map;
 /**
  * Spore 2.2.1 / 2.2.1a network & GC hotfix for {@link MatriarchOffensiveTentacles#syncTentacles}:
  * <ol>
- *   <li>Throttles packet broadcasts from 160/sec/player (8 tentacles * 20 tps) down to every 3 ticks
- *       while active and every 12 ticks while idle (staggered by tentacle slot).</li>
+ *   <li>Throttles packet broadcasts from 160/sec/player (8 tentacles * 20 tps) down to every 2 ticks
+ *       while active (10 Hz) and every 4 ticks while idle (5 Hz), staggered by tentacle slot.
+ *       Paired with client-side continuous interpolation in {@code MatriarchTentacleSmoother} so
+ *       tentacles animate smoothly at full display refresh rate with 50%–75% fewer packets.</li>
  *   <li>Reduces broadcast radius from 1,024 blocks ({@code distanceTo}) to 256 blocks
  *       ({@code distanceToSqr <= 65536.0}, zero {@code Math.sqrt}).</li>
  *   <li>Skips allocating {@code TentacleVectorHelper} lists entirely when no player is within range.</li>
@@ -71,7 +73,7 @@ public abstract class MatriarchTentaclesPerfMixin {
             return;
         }
         boolean active = this.activeTicks > 0 || this.attackTicks > 0 || this.lockedTarget != null;
-        int interval = active ? 3 : 12;
+        int interval = active ? 2 : 4;
         if (((this.matriarch.tickCount + this.slot) % interval) != 0) {
             return;
         }

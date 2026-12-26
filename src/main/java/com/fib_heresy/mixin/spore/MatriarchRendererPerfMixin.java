@@ -16,6 +16,7 @@ import com.Harbinger.Spore.Sentities.Matriarch.IkMatriarchBody;
 import com.Harbinger.Spore.Sentities.Matriarch.IkMatriarchCoolingTendrils;
 import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
 import com.Harbinger.Spore.Sentities.Matriarch.TentacleVectorHelper;
+import com.fib_heresy.client.MatriarchTentacleSmoother;
 import com.fib_heresy.client.MatriarchVboCache;
 import com.fib_heresy.client.StaticModelFlattener;
 import com.fib_heresy.config.FibHeresyConfig;
@@ -220,8 +221,9 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
         int segBefore = seg1[0] + seg2a[0] + seg2b[0] + seg3[0] + faceRes[0];
         int segAfter = seg1[1] + seg2a[1] + seg2b[1] + seg3[1] + faceRes[1];
         FIB_HERESY$LOGGER.info(
-                "Flattened Matriarch models (100% lossless, AcceleratedRendering-native): Base {}->{}, Body+Face {}->{}, Cooling {}->{}, CoolingTip {}->{}",
-                base[0], base[1], segBefore, segAfter, cool[0], cool[1], coolTip[0], coolTip[1]
+                "Flattened Matriarch models (100% lossless, AcceleratedRendering+Emberbium safe): Base {}->{}, Body+Face {}->{}, Cooling {}->{}, CoolingTip {}->{}, clearedSimpleCuboids={}",
+                base[0], base[1], segBefore, segAfter, cool[0], cool[1], coolTip[0], coolTip[1],
+                StaticModelFlattener.getClearedSimpleCuboidCount()
         );
     }
 
@@ -723,39 +725,71 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
             return;
         }
 
+        int slot = MatriarchTentacleSmoother.resolveSlot(type, tendrils);
+        MatriarchTentacleSmoother.Sample sample = slot >= 0
+                ? MatriarchTentacleSmoother.sample(type, slot, tendrils)
+                : null;
+
         float hurtTime = (float) type.hurtTime - partial;
         float flash = hurtTime > 0.0F ? Math.min(hurtTime / 10.0F, 1.0F) * 0.5F : 0.0F;
         float gb = Mth.lerp(flash, 1.0F, 0.2F);
 
         VertexConsumer segmentConsumer = buffer.getBuffer(RenderType.entityCutoutNoCull(MATRIARCH_TIPS));
-        Vec3 origin = tendrils.get(0).vec3();
-        for (int i = 1; i < count; ++i) {
-            Vec3 currentPos = tendrils.get(i).vec3();
-            if (origin != null && currentPos != null) {
-                double dx = currentPos.x - origin.x;
-                double dy = currentPos.y - origin.y;
-                double dz = currentPos.z - origin.z;
-                double lenSq = dx * dx + dy * dy + dz * dz;
-                if (lenSq > 1.0E-8D) {
-                    float length = (float) Math.sqrt(lenSq);
-                    float invLen = 1.0F / length;
-                    float yaw = (float) Math.atan2(dx * invLen, dz * invLen);
-                    float pitch = (float) (-Math.asin(Mth.clamp((float) (dy * invLen), -1.0F, 1.0F)));
-                    float size = this.getSegmentThickness(i, count);
-                    EntityModel<Matriarch> model = (i == 1) ? this.segmentTip : this.segment;
-
-                    stack.pushPose();
-                    stack.translate(origin.x, origin.y, origin.z);
-                    stack.mulPose(Axis.YP.rotation(yaw));
-                    stack.mulPose(Axis.XP.rotation(pitch));
-                    stack.mulPose(Axis.XP.rotationDegrees(90.0F));
-                    stack.translate(0.0F, -length * 0.5F, 0.0F);
-                    stack.scale(size, 1.0F, size);
-                    model.renderToBuffer(stack, segmentConsumer, light, OverlayTexture.NO_OVERLAY, 1.0F, gb, gb, 1.0F);
-                    stack.popPose();
-                }
+        double ox, oy, oz;
+        if (sample != null) {
+            ox = sample.x[0];
+            oy = sample.y[0];
+            oz = sample.z[0];
+        } else {
+            Vec3 first = tendrils.get(0).vec3();
+            if (first == null) {
+                return;
             }
-            origin = currentPos;
+            ox = first.x;
+            oy = first.y;
+            oz = first.z;
+        }
+
+        for (int i = 1; i < count; ++i) {
+            double cx, cy, cz;
+            if (sample != null) {
+                cx = sample.x[i];
+                cy = sample.y[i];
+                cz = sample.z[i];
+            } else {
+                Vec3 cur = tendrils.get(i).vec3();
+                if (cur == null) {
+                    continue;
+                }
+                cx = cur.x;
+                cy = cur.y;
+                cz = cur.z;
+            }
+            double dx = cx - ox;
+            double dy = cy - oy;
+            double dz = cz - oz;
+            double lenSq = dx * dx + dy * dy + dz * dz;
+            if (lenSq > 1.0E-8D) {
+                float length = (float) Math.sqrt(lenSq);
+                float invLen = 1.0F / length;
+                float yaw = (float) Math.atan2(dx * invLen, dz * invLen);
+                float pitch = (float) (-Math.asin(Mth.clamp((float) (dy * invLen), -1.0F, 1.0F)));
+                float size = this.getSegmentThickness(i, count);
+                EntityModel<Matriarch> model = (i == 1) ? this.segmentTip : this.segment;
+
+                stack.pushPose();
+                stack.translate(ox, oy, oz);
+                stack.mulPose(Axis.YP.rotation(yaw));
+                stack.mulPose(Axis.XP.rotation(pitch));
+                stack.mulPose(Axis.XP.rotationDegrees(90.0F));
+                stack.translate(0.0F, -length * 0.5F, 0.0F);
+                stack.scale(size, 1.0F, size);
+                model.renderToBuffer(stack, segmentConsumer, light, OverlayTexture.NO_OVERLAY, 1.0F, gb, gb, 1.0F);
+                stack.popPose();
+            }
+            ox = cx;
+            oy = cy;
+            oz = cz;
         }
 
         double distSq = fibHeresy$cameraDistSq(type);
@@ -764,16 +798,38 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
         }
         int bodyBitStep = distSq > FIB_HERESY$BODY_BIT_MID_DIST_SQ ? 2 : 1;
         float ticks = (float) type.tickCount + partial;
-        origin = tendrils.get(0).vec3();
+        if (sample != null) {
+            ox = sample.x[0];
+            oy = sample.y[0];
+            oz = sample.z[0];
+        } else {
+            Vec3 first = tendrils.get(0).vec3();
+            ox = first.x;
+            oy = first.y;
+            oz = first.z;
+        }
         for (int i = 1; i < count; ++i) {
             TentacleVectorHelper helper = tendrils.get(i);
-            Vec3 currentPos = helper.vec3();
-            if (i % bodyBitStep == 0 && origin != null && currentPos != null) {
+            double cx, cy, cz;
+            if (sample != null) {
+                cx = sample.x[i];
+                cy = sample.y[i];
+                cz = sample.z[i];
+            } else {
+                Vec3 cur = helper.vec3();
+                if (cur == null) {
+                    continue;
+                }
+                cx = cur.x;
+                cy = cur.y;
+                cz = cur.z;
+            }
+            if (i % bodyBitStep == 0) {
                 MatriarchMobPartsMap.BodyBit bodyBit = MatriarchMobPartsMap.RENDERING_PARTS.get(helper.id());
                 if (bodyBit != null) {
-                    double dx = currentPos.x - origin.x;
-                    double dy = currentPos.y - origin.y;
-                    double dz = currentPos.z - origin.z;
+                    double dx = cx - ox;
+                    double dy = cy - oy;
+                    double dz = cz - oz;
                     double lenSq = dx * dx + dy * dy + dz * dz;
                     if (lenSq > 1.0E-8D) {
                         float length = (float) Math.sqrt(lenSq);
@@ -783,7 +839,7 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
                         float range = this.getSegmentThickness(i, count) * 0.75F;
 
                         stack.pushPose();
-                        stack.translate(origin.x, origin.y, origin.z);
+                        stack.translate(ox, oy, oz);
                         stack.mulPose(Axis.YP.rotation(yaw));
                         stack.mulPose(Axis.XP.rotation(pitch));
                         stack.mulPose(Axis.XP.rotationDegrees(90.0F));
@@ -794,7 +850,9 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
                     }
                 }
             }
-            origin = currentPos;
+            ox = cx;
+            oy = cy;
+            oz = cz;
         }
     }
 }

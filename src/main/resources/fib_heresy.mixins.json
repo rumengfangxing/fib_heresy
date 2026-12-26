@@ -20,6 +20,7 @@
     "ModelPartAccessor",
     "spore.CradleGlowPerfMixin",
     "spore.CradleRendererPerfMixin",
+    "spore.GoeticLegacyMatriarchCaptureMixin",
     "spore.MatriarchRendererPerfMixin",
     "spore.SporeRenderTypesPerfMixin"
   ],

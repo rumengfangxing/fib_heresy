@@ -221,9 +221,9 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
         int segBefore = seg1[0] + seg2a[0] + seg2b[0] + seg3[0] + faceRes[0];
         int segAfter = seg1[1] + seg2a[1] + seg2b[1] + seg3[1] + faceRes[1];
         FIB_HERESY$LOGGER.info(
-                "Flattened Matriarch models (100% lossless, AcceleratedRendering+Emberbium safe): Base {}->{}, Body+Face {}->{}, Cooling {}->{}, CoolingTip {}->{}, clearedSimpleCuboids={}",
+                "Flattened Matriarch models (100% lossless, ModernFix+AcceleratedRendering+Emberbium safe): Base {}->{}, Body+Face {}->{}, Cooling {}->{}, CoolingTip {}->{}, clonedCubes={}",
                 base[0], base[1], segBefore, segAfter, cool[0], cool[1], coolTip[0], coolTip[1],
-                StaticModelFlattener.getClearedSimpleCuboidCount()
+                StaticModelFlattener.getClonedCubeCount()
         );
     }
 

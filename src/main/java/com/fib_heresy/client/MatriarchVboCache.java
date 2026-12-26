@@ -11,6 +11,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.fml.ModList;
 import org.joml.Matrix4f;
 
 import java.lang.reflect.Method;
@@ -46,12 +47,33 @@ public final class MatriarchVboCache {
     private static final BufferBuilder FACE_BB = new BufferBuilder(1 << 18);
     private static final BufferBuilder COOLING_BB = new BufferBuilder(1 << 20);
 
-    // Optional Iris/Oculus shader-pack check (cached reflection, zero hard dependency)
+    // Optional Iris/Oculus shader-pack & GPU entity-batcher checks (cached, zero hard dependency)
     private static boolean irisChecked = false;
     private static Object irisApiInstance = null;
     private static Method irisIsShaderInUse = null;
+    private static boolean batcherChecked = false;
+    private static boolean externalEntityBatcherPresent = false;
 
     private MatriarchVboCache() {
+    }
+
+    /**
+     * Returns true when a GPU entity rendering accelerator (AcceleratedRendering or ImmediatelyFast)
+     * is installed. Bypassing {@code MultiBufferSource} with raw {@code BufferBuilder} VBO uploads
+     * disables GPU compute/batching acceleration and causes a net FPS regression.
+     */
+    public static boolean isExternalEntityBatcherPresent() {
+        if (!batcherChecked) {
+            batcherChecked = true;
+            try {
+                ModList mods = ModList.get();
+                externalEntityBatcherPresent = mods.isLoaded("acceleratedrendering")
+                        || mods.isLoaded("immediatelyfast");
+            } catch (Throwable ignored) {
+                externalEntityBatcherPresent = false;
+            }
+        }
+        return externalEntityBatcherPresent;
     }
 
     public static boolean isShaderPackActive() {
@@ -151,11 +173,13 @@ public final class MatriarchVboCache {
             ResourceLocation faceTex,
             ResourceLocation coolingTex
     ) {
-        Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(stack.last().pose());
+        Matrix4f savedView = new Matrix4f(RenderSystem.getModelViewMatrix());
+        Matrix4f modelView = new Matrix4f(savedView).mul(stack.last().pose());
         Matrix4f projection = RenderSystem.getProjectionMatrix();
 
         // Baked normals are in world space; align diffuse light directions to world space
-        // so (Normal . LightDir) is mathematically identical to vanilla view-space shading.
+        // so (Normal . LightDir) matches vanilla view-space shading, then restore the real
+        // camera view matrix (NOT entity-translated stack.last().pose()).
         Lighting.setupLevel(IDENTITY_MAT);
         try {
             drawOne(entry.baseVbo, entry.hasBase[0], baseTex, modelView, projection, r, g, b);
@@ -164,7 +188,7 @@ public final class MatriarchVboCache {
             drawOne(entry.coolingVbo, entry.hasCooling[0], coolingTex, modelView, projection, r, g, b);
         } finally {
             RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-            Lighting.setupLevel(stack.last().pose());
+            Lighting.setupLevel(savedView);
         }
     }
 

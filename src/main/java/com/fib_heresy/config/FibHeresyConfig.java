@@ -35,8 +35,8 @@ public final class FibHeresyConfig {
                 .define("potatoMode", false);
 
         MATRIARCH_VBO_CACHE_ENABLED = builder
-                .comment("Bakes Matriarch's static base, body segments, face, and 12 cooling tendrils into GPU VertexBuffers (VBOs) rebuilt at tick rate instead of every render frame. Automatically falls back when Iris/Oculus shaders are active.")
-                .define("enableMatriarchVboCache", true);
+                .comment("Legacy CPU-to-VBO cache for vanilla-only low-end setups without entity batching mods. Default false because it bypasses GPU entity accelerators (AcceleratedRendering / ImmediatelyFast) and causes glBufferData stalls; automatically bypassed whenever AcceleratedRendering, ImmediatelyFast, or Oculus shaders are present.")
+                .define("enableMatriarchVboCache", false);
 
         MATRIARCH_VBO_REBUILD_INTERVAL = builder
                 .comment("How many game ticks between GPU VBO animation updates for Matriarch (1 = 20 Hz full native IK smoothness, 2 = 10 Hz for extra FPS on low-end CPUs).")

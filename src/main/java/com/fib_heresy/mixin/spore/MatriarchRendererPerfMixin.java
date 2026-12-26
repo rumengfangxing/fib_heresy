@@ -325,8 +325,12 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
             return;
         }
 
-        boolean vboEnabled = !FibHeresyConfig.SPEC.isLoaded() || FibHeresyConfig.MATRIARCH_VBO_CACHE_ENABLED.get();
-        if (!vboEnabled || type.getSpawnTick() > 0 || type.isInvisible() || MatriarchVboCache.isShaderPackActive()) {
+        boolean vboEnabled = FibHeresyConfig.SPEC.isLoaded() && FibHeresyConfig.MATRIARCH_VBO_CACHE_ENABLED.get();
+        if (!vboEnabled
+                || type.getSpawnTick() > 0
+                || type.isInvisible()
+                || MatriarchVboCache.isExternalEntityBatcherPresent()
+                || MatriarchVboCache.isShaderPackActive()) {
             return;
         }
 

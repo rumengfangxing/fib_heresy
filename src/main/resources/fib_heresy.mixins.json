@@ -17,6 +17,7 @@
     "CameraMixin",
     "EntityRenderDispatcherMixin",
     "GameRendererMixin",
+    "ModelPartAccessor",
     "spore.CradleGlowPerfMixin",
     "spore.CradleRendererPerfMixin",
     "spore.MatriarchRendererPerfMixin",

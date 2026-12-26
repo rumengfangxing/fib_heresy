@@ -5,6 +5,9 @@ import com.Harbinger.Spore.Client.Models.MatriarchBits.CoolingTentacle;
 import com.Harbinger.Spore.Client.Models.MatriarchBits.CoolingTentacleTip;
 import com.Harbinger.Spore.Client.Models.MatriarchBits.MatriarchBase;
 import com.Harbinger.Spore.Client.Models.MatriarchBits.MatriarchFaceModel;
+import com.Harbinger.Spore.Client.Models.MatriarchBits.MatriarchSegment1;
+import com.Harbinger.Spore.Client.Models.MatriarchBits.MatriarchSegment2;
+import com.Harbinger.Spore.Client.Models.MatriarchBits.MatriarchSegment3;
 import com.Harbinger.Spore.Client.Models.MatriarchBits.Segment;
 import com.Harbinger.Spore.Client.Models.MatriarchBits.SegmentTip;
 import com.Harbinger.Spore.Client.Renderers.MatriarchRenderer;
@@ -14,6 +17,7 @@ import com.Harbinger.Spore.Sentities.Matriarch.IkMatriarchCoolingTendrils;
 import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
 import com.Harbinger.Spore.Sentities.Matriarch.TentacleVectorHelper;
 import com.fib_heresy.client.MatriarchVboCache;
+import com.fib_heresy.client.StaticModelFlattener;
 import com.fib_heresy.config.FibHeresyConfig;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -21,6 +25,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -31,6 +36,8 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -40,7 +47,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Spore 2.2.1 / 2.2.1a client FPS optimization for {@link MatriarchRenderer}:
@@ -63,7 +72,15 @@ import java.util.List;
 public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, MatriarchBase<Matriarch>> {
 
     @Unique
+    private static final Logger FIB_HERESY$LOGGER = LoggerFactory.getLogger("fib_heresy/MatriarchPerf");
+    @Unique
     private static final double FIB_HERESY$RENDER_DIST_SQ = 256.0D * 256.0D;
+    @Unique
+    private static final double FIB_HERESY$SPARK_MAX_DIST_SQ = 96.0D * 96.0D;
+    @Unique
+    private static final double FIB_HERESY$COOLING_LOD2_DIST_SQ = 36.0D * 36.0D;
+    @Unique
+    private static final double FIB_HERESY$COOLING_LOD3_DIST_SQ = 72.0D * 72.0D;
     @Unique
     private static final double FIB_HERESY$BODY_BIT_MAX_DIST_SQ = 64.0D * 64.0D;
     @Unique
@@ -84,6 +101,22 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
     @Shadow
     @Final
     private CoolingTentacleTip<Matriarch> coolingTipBit;
+
+    @Shadow
+    @Final
+    private MatriarchSegment1<Matriarch> baseSegModel;
+
+    @Shadow
+    @Final
+    private MatriarchSegment2<Matriarch> midSegModel;
+
+    @Shadow
+    @Final
+    private MatriarchSegment2<Matriarch> midSegModel2;
+
+    @Shadow
+    @Final
+    private MatriarchSegment3<Matriarch> preEndSegModel;
 
     @Shadow
     @Final
@@ -137,9 +170,126 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
     }
 
     @Inject(method = "<init>", at = @At("TAIL"), require = 0)
-    private void fibHeresy$disableHeavyShadow(EntityRendererProvider.Context context, CallbackInfo ci) {
+    private void fibHeresy$initPerfAndFlattenModels(EntityRendererProvider.Context context, CallbackInfo ci) {
         if (!FibHeresyConfig.SPEC.isLoaded() || FibHeresyConfig.MATRIARCH_DISABLE_SHADOW.get()) {
             this.shadowRadius = 0.0F;
+        }
+        this.fibHeresy$flattenMatriarchModels();
+    }
+
+    @Unique
+    private void fibHeresy$flattenMatriarchModels() {
+        int[] base = StaticModelFlattener.flatten(
+                StaticModelFlattener.getModelPartField(this.model, "base"),
+                Collections.emptySet()
+        );
+        int[] cool = StaticModelFlattener.flatten(
+                StaticModelFlattener.getModelPartField(this.coolingBit, "CoolingTentacleV1"),
+                Collections.emptySet()
+        );
+        int[] coolTip = StaticModelFlattener.flatten(
+                StaticModelFlattener.getModelPartField(this.coolingTipBit, "CoolingTentacleV2"),
+                Collections.emptySet()
+        );
+
+        String[] segBaseAnimated = fibHeresy$buildSegmentAnimatedNames(true);
+        String[] segMidAnimated = fibHeresy$buildSegmentAnimatedNames(false);
+        String[] faceAnimated = fibHeresy$buildFaceAnimatedNames();
+
+        int[] seg1 = StaticModelFlattener.flatten(
+                StaticModelFlattener.getModelPartField(this.baseSegModel, "body"),
+                StaticModelFlattener.collectFieldsByName(this.baseSegModel, segBaseAnimated)
+        );
+        int[] seg2a = StaticModelFlattener.flatten(
+                StaticModelFlattener.getModelPartField(this.midSegModel, "body"),
+                StaticModelFlattener.collectFieldsByName(this.midSegModel, segMidAnimated)
+        );
+        int[] seg2b = StaticModelFlattener.flatten(
+                StaticModelFlattener.getModelPartField(this.midSegModel2, "body"),
+                StaticModelFlattener.collectFieldsByName(this.midSegModel2, segMidAnimated)
+        );
+        int[] seg3 = StaticModelFlattener.flatten(
+                StaticModelFlattener.getModelPartField(this.preEndSegModel, "body"),
+                StaticModelFlattener.collectFieldsByName(this.preEndSegModel, segMidAnimated)
+        );
+        int[] faceRes = StaticModelFlattener.flatten(
+                StaticModelFlattener.getModelPartField(this.face, "body"),
+                StaticModelFlattener.collectFieldsByName(this.face, faceAnimated)
+        );
+
+        int segBefore = seg1[0] + seg2a[0] + seg2b[0] + seg3[0] + faceRes[0];
+        int segAfter = seg1[1] + seg2a[1] + seg2b[1] + seg3[1] + faceRes[1];
+        FIB_HERESY$LOGGER.info(
+                "Flattened Matriarch models (100% lossless, AcceleratedRendering-native): Base {}->{}, Body+Face {}->{}, Cooling {}->{}, CoolingTip {}->{}",
+                base[0], base[1], segBefore, segAfter, cool[0], cool[1], coolTip[0], coolTip[1]
+        );
+    }
+
+    @Unique
+    private static String[] fibHeresy$buildSegmentAnimatedNames(boolean includeOldCooling) {
+        List<String> names = new java.util.ArrayList<>(76);
+        Collections.addAll(names, "LeftHinge", "LeftJaw2", "RightHinge", "RightJaw2", "LeftJaw", "RightJaw");
+        for (int i = 1; i <= 43; i++) {
+            names.add("Brain" + i);
+        }
+        names.add("Tumor");
+        for (int i = 2; i <= 20; i++) {
+            names.add("Tumor" + i);
+        }
+        if (includeOldCooling) {
+            names.add("rightOldCooling");
+            names.add("leftOldCooling");
+        }
+        return names.toArray(new String[0]);
+    }
+
+    @Unique
+    private static String[] fibHeresy$buildFaceAnimatedNames() {
+        List<String> names = new java.util.ArrayList<>(100);
+        Collections.addAll(names,
+                "bottomJaw", "bottomJaw2",
+                "rightJaw", "rightJaw2",
+                "leftJaw", "leftJaw2",
+                "rightJawTop", "rightJawTop2",
+                "leftJawTop", "leftJawTop2"
+        );
+        for (int i = 1; i <= 37; i++) {
+            names.add("Brain" + i);
+        }
+        names.add("Tumor");
+        for (int i = 2; i <= 13; i++) {
+            names.add("Tumor" + i);
+        }
+        names.add("Eye");
+        for (int i = 2; i <= 35; i++) {
+            names.add("Eye" + i);
+        }
+        return names.toArray(new String[0]);
+    }
+
+    @Inject(
+            method = "renderChain(Ljava/util/List;Lcom/mojang/blaze3d/vertex/PoseStack;ILnet/minecraft/client/renderer/MultiBufferSource;)V",
+            at = @At("HEAD"),
+            cancellable = true,
+            require = 0
+    )
+    private void fibHeresy$cullDistantSparks(
+            List<Vec3> entities,
+            PoseStack stack,
+            int light,
+            MultiBufferSource buffer,
+            CallbackInfo ci
+    ) {
+        if (entities == null || entities.size() < 2) {
+            ci.cancel();
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gameRenderer != null && mc.gameRenderer.getMainCamera() != null) {
+            Vec3 first = entities.get(0);
+            if (first != null && first.distanceToSqr(mc.gameRenderer.getMainCamera().getPosition()) > FIB_HERESY$SPARK_MAX_DIST_SQ) {
+                ci.cancel();
+            }
         }
     }
 
@@ -540,9 +690,13 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
         float hurtTime = (float) type.hurtTime - partial;
         float flash = hurtTime > 0.0F ? Math.min(hurtTime / 10.0F, 1.0F) * 0.5F : 0.0F;
         float gb = Mth.lerp(flash, 1.0F, 0.2F);
-        int stride = FibHeresyConfig.SPEC.isLoaded()
+        int configuredStride = FibHeresyConfig.SPEC.isLoaded()
                 ? Math.max(1, FibHeresyConfig.MATRIARCH_COOLING_TENDRIL_STRIDE.get())
                 : 1;
+        double distSq = fibHeresy$cameraDistSq(type);
+        int distanceStride = distSq > FIB_HERESY$COOLING_LOD3_DIST_SQ ? 3
+                : (distSq > FIB_HERESY$COOLING_LOD2_DIST_SQ ? 2 : 1);
+        int stride = Math.max(configuredStride, distanceStride);
         VertexConsumer consumer = buffer.getBuffer(RenderType.entityCutoutNoCull(COOLING_TENTACLE));
         this.fibHeresy$emitCoolingTendril(stack, light, consumer, tendrils, stride, gb, gb);
     }

@@ -5,6 +5,7 @@ import com.Harbinger.Spore.Client.Models.MatriarchBits.Others.CradleTendrilModel
 import com.Harbinger.Spore.Client.Renderers.CradleRenderer;
 import com.Harbinger.Spore.Sentities.Matriarch.CradleGrabTentacle;
 import com.Harbinger.Spore.Sentities.Matriarch.Others.Cradle;
+import com.fib_heresy.client.StaticModelFlattener;
 import com.fib_heresy.config.FibHeresyConfig;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -13,10 +14,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -40,7 +45,16 @@ import java.util.List;
 public abstract class CradleRendererPerfMixin<Type extends Cradle> {
 
     @Unique
+    private static final Logger FIB_HERESY$LOGGER = LoggerFactory.getLogger("fib_heresy/CradlePerf");
+    @Unique
     private static final double FIB_HERESY$TENTACLE_MAX_DIST_SQ = 64.0D * 64.0D;
+    @Unique
+    private static final String[] FIB_HERESY$CRADLE_ANIMATED = new String[]{
+            "middlebody", "maw", "petal", "petal2", "petal3", "petal4",
+            "biomassgrowth", "biomassgrowth3", "mawbiomass",
+            "Brain3", "Brain4", "Brain5", "Brain6", "Brain8",
+            "mawbrain", "mawbrain2"
+    };
 
     @Shadow
     @Final
@@ -57,6 +71,16 @@ public abstract class CradleRendererPerfMixin<Type extends Cradle> {
     @Shadow
     @Final
     private static ResourceLocation TENTACLE_TIP;
+
+    @Inject(method = "<init>", at = @At("TAIL"), require = 0)
+    private void fibHeresy$flattenCradleModel(EntityRendererProvider.Context context, CallbackInfo ci) {
+        Object cradleModel = ((LivingEntityRenderer<?, ?>) (Object) this).getModel();
+        int[] res = StaticModelFlattener.flatten(
+                StaticModelFlattener.getModelPartField(cradleModel, "cradle"),
+                StaticModelFlattener.collectFieldsByName(cradleModel, FIB_HERESY$CRADLE_ANIMATED)
+        );
+        FIB_HERESY$LOGGER.info("Flattened CradleModel (100% lossless, AcceleratedRendering-native): {}->{}", res[0], res[1]);
+    }
 
     @Inject(
             method = "renderTentacle(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/Harbinger/Spore/Sentities/Matriarch/Others/Cradle;ILnet/minecraft/client/renderer/MultiBufferSource;Lcom/Harbinger/Spore/Sentities/Matriarch/CradleGrabTentacle;F)V",

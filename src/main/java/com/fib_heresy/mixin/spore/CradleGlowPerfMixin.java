@@ -44,7 +44,7 @@ public abstract class CradleGlowPerfMixin {
         if (entity == null) {
             return;
         }
-        if (FibHeresyConfig.SPEC.isLoaded() && FibHeresyConfig.MATRIARCH_POTATO_MODE.get()) {
+        if (FibHeresyConfig.isPotatoMode()) {
             ci.cancel();
             return;
         }

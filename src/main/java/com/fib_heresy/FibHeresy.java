@@ -1,5 +1,6 @@
 package com.fib_heresy;
 
+import com.fib_heresy.command.FibHeresyCommands;
 import com.fib_heresy.config.FibHeresyClientConfig;
 import com.fib_heresy.config.FibHeresyConfig;
 import com.fib_heresy.entity.HallucinogenicGasEntity;
@@ -17,6 +18,8 @@ import com.fib_heresy.registry.ModSounds;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.event.entity.EntityAttributeModificationEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -47,6 +50,7 @@ public class FibHeresy {
         modEventBus.addListener(this::commonSetup);
         modEventBus.addListener(this::registerAttributes);
         modEventBus.addListener(this::modifyAttributes);
+        MinecraftForge.EVENT_BUS.addListener(this::registerCommands);
     }
 
     private void commonSetup(FMLCommonSetupEvent event) {
@@ -58,6 +62,10 @@ public class FibHeresy {
         event.put(ModEntities.SHADOW_HOST.get(), ShadowHostEntity.createAttributes().build());
         event.put(ModEntities.MUZZLE_HOUND.get(), MuzzleHoundEntity.createAttributes().build());
         event.put(ModEntities.HALLUCINOGENIC_GAS.get(), HallucinogenicGasEntity.createAttributes().build());
+    }
+
+    private void registerCommands(RegisterCommandsEvent event) {
+        FibHeresyCommands.register(event.getDispatcher());
     }
 
     private void modifyAttributes(EntityAttributeModificationEvent event) {

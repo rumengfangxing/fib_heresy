@@ -479,7 +479,7 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
             int light,
             CallbackInfo ci
     ) {
-        if (FibHeresyConfig.SPEC.isLoaded() && FibHeresyConfig.MATRIARCH_POTATO_MODE.get()) {
+        if (FibHeresyConfig.isPotatoMode()) {
             ci.cancel();
             this.fibHeresy$renderPotatoMode(type, partial, stack, bufferSource, light);
             return;
@@ -739,9 +739,12 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
         int configuredStride = FibHeresyConfig.SPEC.isLoaded()
                 ? Math.max(1, FibHeresyConfig.MATRIARCH_COOLING_TENDRIL_STRIDE.get())
                 : 1;
-        double distSq = fibHeresy$cameraDistSq(type);
-        int distanceStride = distSq > FIB_HERESY$COOLING_LOD3_DIST_SQ ? 3
-                : (distSq > FIB_HERESY$COOLING_LOD2_DIST_SQ ? 2 : 1);
+        int distanceStride = 1;
+        if (!FibHeresyConfig.isNativeProfile()) {
+            double distSq = fibHeresy$cameraDistSq(type);
+            distanceStride = distSq > FIB_HERESY$COOLING_LOD3_DIST_SQ ? 3
+                    : (distSq > FIB_HERESY$COOLING_LOD2_DIST_SQ ? 2 : 1);
+        }
         int stride = Math.max(configuredStride, distanceStride);
         VertexConsumer consumer = buffer.getBuffer(RenderType.entityCutoutNoCull(COOLING_TENTACLE));
         this.fibHeresy$emitCoolingTendril(stack, light, consumer, tendrils, stride, gb, gb);

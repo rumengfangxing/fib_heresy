@@ -119,7 +119,7 @@ public abstract class CradleRendererPerfMixin<Type extends Cradle> {
         float flash = hurtTime > 0.0F ? Math.min(hurtTime / 10.0F, 1.0F) * 0.5F : 0.0F;
         float gb = Mth.lerp(flash, 1.0F, 0.2F);
 
-        boolean potato = FibHeresyConfig.SPEC.isLoaded() && FibHeresyConfig.MATRIARCH_POTATO_MODE.get();
+        boolean potato = FibHeresyConfig.isPotatoMode();
         int step = potato ? 2 : 1;
 
         // Pass 1: Tip segment (index 0 -> 1)

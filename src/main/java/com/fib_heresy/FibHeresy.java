@@ -7,13 +7,18 @@ import com.fib_heresy.entity.MuzzleHoundEntity;
 import com.fib_heresy.entity.ShadowHostEntity;
 import com.fib_heresy.entity.ShadowStalkerEntity;
 import com.fib_heresy.network.ModNetwork;
+import com.fib_heresy.registry.ModAttributes;
 import com.fib_heresy.registry.ModCreativeTabs;
 import com.fib_heresy.registry.ModEffects;
 import com.fib_heresy.registry.ModEntities;
 import com.fib_heresy.registry.ModItems;
 import com.fib_heresy.registry.ModParticles;
 import com.fib_heresy.registry.ModSounds;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
+import net.minecraftforge.event.entity.EntityAttributeModificationEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
@@ -37,9 +42,11 @@ public class FibHeresy {
         ModSounds.SOUND_EVENTS.register(modEventBus);
         ModEffects.MOB_EFFECTS.register(modEventBus);
         ModParticles.PARTICLE_TYPES.register(modEventBus);
+        ModAttributes.ATTRIBUTES.register(modEventBus);
 
         modEventBus.addListener(this::commonSetup);
         modEventBus.addListener(this::registerAttributes);
+        modEventBus.addListener(this::modifyAttributes);
     }
 
     private void commonSetup(FMLCommonSetupEvent event) {
@@ -51,5 +58,14 @@ public class FibHeresy {
         event.put(ModEntities.SHADOW_HOST.get(), ShadowHostEntity.createAttributes().build());
         event.put(ModEntities.MUZZLE_HOUND.get(), MuzzleHoundEntity.createAttributes().build());
         event.put(ModEntities.HALLUCINOGENIC_GAS.get(), HallucinogenicGasEntity.createAttributes().build());
+    }
+
+    private void modifyAttributes(EntityAttributeModificationEvent event) {
+        Attribute entityScale = ModAttributes.ENTITY_SCALE.get();
+        for (EntityType<? extends LivingEntity> type : event.getTypes()) {
+            if (!event.has(type, entityScale)) {
+                event.add(type, entityScale);
+            }
+        }
     }
 }

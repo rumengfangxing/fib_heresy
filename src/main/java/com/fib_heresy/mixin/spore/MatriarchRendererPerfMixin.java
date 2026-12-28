@@ -20,6 +20,7 @@ import com.fib_heresy.client.MatriarchTentacleSmoother;
 import com.fib_heresy.client.MatriarchVboCache;
 import com.fib_heresy.client.StaticModelFlattener;
 import com.fib_heresy.config.FibHeresyConfig;
+import com.fib_heresy.util.EntityScaleHelper;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -76,6 +77,8 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
     private static final Logger FIB_HERESY$LOGGER = LoggerFactory.getLogger("fib_heresy/MatriarchPerf");
     @Unique
     private static final double FIB_HERESY$RENDER_DIST_SQ = 256.0D * 256.0D;
+    @Unique
+    private boolean fibHeresy$vanillaScalePushed = false;
     @Unique
     private static final double FIB_HERESY$SPARK_MAX_DIST_SQ = 96.0D * 96.0D;
     @Unique
@@ -313,7 +316,8 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
             cir.setReturnValue(false);
             return;
         }
-        cir.setReturnValue(camera.isVisible(entity.getBoundingBoxForCulling().inflate(64.0D)));
+        float scale = EntityScaleHelper.getScale(entity);
+        cir.setReturnValue(camera.isVisible(entity.getBoundingBoxForCulling().inflate(64.0D * Math.max(1.0F, scale))));
     }
 
     @Unique
@@ -385,7 +389,11 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
         VertexConsumer consumer = bufferSource.getBuffer(RenderType.entityCutoutNoCull(MATRIARCH_TIPS));
         Vec3 entityPos = type.getPosition(partial);
 
+        float scale = EntityScaleHelper.getScale(type);
         stack.pushPose();
+        if (scale != 1.0F) {
+            stack.scale(scale, scale, scale);
+        }
         stack.translate(-entityPos.x, -entityPos.y + 2.0D, -entityPos.z);
 
         // 1. Simplified Matriarch body spine (5 proxy segments = ~15 cubes instead of 2,988)
@@ -483,6 +491,12 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
                 || type.isInvisible()
                 || MatriarchVboCache.isExternalEntityBatcherPresent()
                 || MatriarchVboCache.isShaderPackActive()) {
+            float fallbackScale = EntityScaleHelper.getScale(type);
+            if (fallbackScale != 1.0F) {
+                stack.pushPose();
+                stack.scale(fallbackScale, fallbackScale, fallbackScale);
+                this.fibHeresy$vanillaScalePushed = true;
+            }
             return;
         }
 
@@ -544,32 +558,62 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
             MatriarchVboCache.upload(cache.coolingVbo, coolingBb, cache.hasCooling);
         }
 
-        // 3. Draw all 4 cached GPU VBOs in 4 draw calls with real-time hurt-flash tint
-        float hurtTime = (float) type.hurtTime - partial;
-        float flash = hurtTime > 0.0F ? Math.min(hurtTime / 10.0F, 1.0F) * 0.5F : 0.0F;
-        float gb = Mth.lerp(flash, 1.0F, 0.2F);
-
-        MatriarchVboCache.drawAll(
-                cache,
-                stack,
-                1.0F, gb, gb,
-                MATRIARCH_BASE,
-                MATRIARCH_MIDDLE,
-                MATRIARCH_FACE,
-                COOLING_TENTACLE
-        );
-
-        // 4. Draw fast-moving offensive tentacles & ambient sparks via standard MultiBufferSource
-        Vec3 entityPos = type.getPosition(partial);
-        stack.pushPose();
-        stack.translate(-entityPos.x, -entityPos.y, -entityPos.z);
-        for (int slot : type.getOffensiveTentacleSlots()) {
-            this.renderOffensiveTentacle(stack, type, light, bufferSource, type.getMatriarchOffensiveTentacles(slot), partial);
+        // 3 & 4. Draw all 4 cached GPU VBOs + fast-moving offensive tentacles & sparks with origin-anchored scale
+        float scale = EntityScaleHelper.getScale(type);
+        if (scale != 1.0F) {
+            stack.pushPose();
+            stack.scale(scale, scale, scale);
         }
-        for (AmbientSparks sparks : type.getSparks()) {
-            this.renderChain(sparks.getConnections(), stack, light, bufferSource);
+        try {
+            float hurtTime = (float) type.hurtTime - partial;
+            float flash = hurtTime > 0.0F ? Math.min(hurtTime / 10.0F, 1.0F) * 0.5F : 0.0F;
+            float gb = Mth.lerp(flash, 1.0F, 0.2F);
+
+            MatriarchVboCache.drawAll(
+                    cache,
+                    stack,
+                    1.0F, gb, gb,
+                    MATRIARCH_BASE,
+                    MATRIARCH_MIDDLE,
+                    MATRIARCH_FACE,
+                    COOLING_TENTACLE
+            );
+
+            Vec3 entityPos = type.getPosition(partial);
+            stack.pushPose();
+            stack.translate(-entityPos.x, -entityPos.y, -entityPos.z);
+            for (int slot : type.getOffensiveTentacleSlots()) {
+                this.renderOffensiveTentacle(stack, type, light, bufferSource, type.getMatriarchOffensiveTentacles(slot), partial);
+            }
+            for (AmbientSparks sparks : type.getSparks()) {
+                this.renderChain(sparks.getConnections(), stack, light, bufferSource);
+            }
+            stack.popPose();
+        } finally {
+            if (scale != 1.0F) {
+                stack.popPose();
+            }
         }
-        stack.popPose();
+    }
+
+    @Inject(
+            method = "render(Lcom/Harbinger/Spore/Sentities/Matriarch/Matriarch;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+            at = @At("RETURN"),
+            require = 0
+    )
+    private void fibHeresy$popVanillaFallbackScale(
+            Matriarch type,
+            float yaw,
+            float partial,
+            PoseStack stack,
+            MultiBufferSource bufferSource,
+            int light,
+            CallbackInfo ci
+    ) {
+        if (this.fibHeresy$vanillaScalePushed) {
+            this.fibHeresy$vanillaScalePushed = false;
+            stack.popPose();
+        }
     }
 
     @Unique

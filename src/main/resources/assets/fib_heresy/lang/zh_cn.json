@@ -21,5 +21,6 @@
   "subtitles.fib_heresy.entity.hound.death": "菌犬哀嚎泄压",
   "subtitles.fib_heresy.entity.gas.arming": "致幻孢囊蓄压嘶鸣",
   "subtitles.fib_heresy.entity.gas.burst": "致幻孢气爆裂弥散",
-  "subtitles.fib_heresy.effect.disorientation.pulse": "意识断片嗡鸣"
+  "subtitles.fib_heresy.effect.disorientation.pulse": "意识断片嗡鸣",
+  "attribute.name.fib_heresy.entity_scale": "实体体型倍率"
 }

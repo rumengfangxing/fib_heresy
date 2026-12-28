@@ -21,5 +21,6 @@
   "subtitles.fib_heresy.entity.hound.death": "Culture tubes depressurize",
   "subtitles.fib_heresy.entity.gas.arming": "Hallucinogenic spore sac hisses",
   "subtitles.fib_heresy.entity.gas.burst": "Hallucinogenic spores burst",
-  "subtitles.fib_heresy.effect.disorientation.pulse": "Cortical blackout pulse"
+  "subtitles.fib_heresy.effect.disorientation.pulse": "Cortical blackout pulse",
+  "attribute.name.fib_heresy.entity_scale": "Entity Scale"
 }

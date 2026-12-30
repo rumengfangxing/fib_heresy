@@ -13,7 +13,11 @@
     "spore.MatriarchPerfHotfixMixin",
     "spore.MatriarchStoragePerfMixin",
     "spore.MatriarchTentaclesPerfMixin",
-    "spore.PlayerTrackerTickMixin"
+    "spore.PlayerTrackerTickMixin",
+    "spore.SurgeryTableBlockEntityMixin",
+    "spore.SurgeryMenuMixin",
+    "spore.GraftingMenuMixin",
+    "spore.JeiSporePluginMixin"
   ],
   "client": [
     "LivingEntityRendererScaleMixin",

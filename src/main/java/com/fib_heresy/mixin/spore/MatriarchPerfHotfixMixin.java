@@ -8,7 +8,6 @@ import com.Harbinger.Spore.Sentities.Fungoid.Worker;
 import com.Harbinger.Spore.Sentities.Matriarch.IkMatriarchBody;
 import com.Harbinger.Spore.Sentities.Matriarch.IkMatriarchCoolingTendrils;
 import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
-import com.Harbinger.Spore.Sentities.Matriarch.MatriarchOffensiveTentacles;
 import com.fib_heresy.config.FibHeresyConfig;
 import com.fib_heresy.util.MatriarchPerfStats;
 import net.minecraft.core.BlockPos;
@@ -570,12 +569,16 @@ public abstract class MatriarchPerfHotfixMixin {
     )
     private void fibHeresy$throttleBodyIk(IkMatriarchBody body) {
         Matriarch self = (Matriarch) (Object) this;
-        int divisor = this.fibHeresy$getIkDivisor(self);
-        if (divisor > 1 && ((self.tickCount + self.getId()) % divisor) != 0) {
-            MatriarchPerfStats.recordIkSkipped(self.level().isClientSide);
+        if (self.level().isClientSide) {
+            body.applyIK();
             return;
         }
-        MatriarchPerfStats.recordIkExecuted(self.level().isClientSide);
+        int divisor = this.fibHeresy$getIkDivisor(self);
+        if (divisor > 1 && ((self.tickCount + self.getId()) % divisor) != 0) {
+            MatriarchPerfStats.recordIkSkipped(false);
+            return;
+        }
+        MatriarchPerfStats.recordIkExecuted(false);
         body.applyIK();
     }
 
@@ -589,32 +592,16 @@ public abstract class MatriarchPerfHotfixMixin {
     )
     private void fibHeresy$throttleCoolingIk(IkMatriarchCoolingTendrils tendrils) {
         Matriarch self = (Matriarch) (Object) this;
+        if (self.level().isClientSide) {
+            tendrils.applyIK();
+            return;
+        }
         int divisor = this.fibHeresy$getIkDivisor(self);
         if (divisor > 1 && ((self.tickCount + self.getId()) % divisor) != 0) {
-            MatriarchPerfStats.recordIkSkipped(self.level().isClientSide);
+            MatriarchPerfStats.recordIkSkipped(false);
             return;
         }
-        MatriarchPerfStats.recordIkExecuted(self.level().isClientSide);
+        MatriarchPerfStats.recordIkExecuted(false);
         tendrils.applyIK();
-    }
-
-    @Redirect(
-            method = {"tick", "m_8119_"},
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lcom/Harbinger/Spore/Sentities/Matriarch/MatriarchOffensiveTentacles;applyIK()V"
-            ),
-            require = 0
-    )
-    private void fibHeresy$throttleOffensiveIk(MatriarchOffensiveTentacles tentacles) {
-        Matriarch self = (Matriarch) (Object) this;
-        int divisor = this.fibHeresy$getIkDivisor(self);
-        // Only throttle offensive tentacles when completely idle and >96 blocks away
-        if (divisor >= 4 && ((self.tickCount + self.getId()) % divisor) != 0) {
-            MatriarchPerfStats.recordIkSkipped(self.level().isClientSide);
-            return;
-        }
-        MatriarchPerfStats.recordIkExecuted(self.level().isClientSide);
-        tentacles.applyIK();
     }
 }

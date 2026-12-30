@@ -41,7 +41,8 @@ public final class MatriarchPerfStats {
     }
 
     public static boolean isMatriarchActive(Matriarch matriarch) {
-        return matriarch.tickCount < 40
+        return !matriarch.isAlive()
+                || matriarch.tickCount < 40
                 || matriarch.getSpawnTick() > 0
                 || matriarch.hurtTime > 0
                 || matriarch.getTarget() != null;

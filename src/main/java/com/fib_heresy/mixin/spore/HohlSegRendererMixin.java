@@ -4,12 +4,10 @@ import com.Harbinger.Spore.Client.Layers.SporeRenderTypes;
 import com.Harbinger.Spore.Client.Renderers.HohlSegRenderer;
 import com.Harbinger.Spore.Sentities.BaseEntities.HohlMultipart;
 import com.fib_heresy.FibHeresy;
-import com.fib_heresy.entity.CinderfresserEntity;
+import com.fib_heresy.client.CinderfresserRenderHelper;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
@@ -27,8 +25,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Reskins {@link HohlMultipart} body segments and tail belonging to {@link CinderfresserEntity}
- * with charred basalt-ash albedo textures and glowing molten-ember emissive seams.
+ * Reskins {@link HohlMultipart} body segments and tail belonging to {@code CinderfresserEntity}
+ * with charred basalt-ash albedo textures and single-pass glowing molten-ember emissive seams,
+ * while suppressing fleshy pink {@code worm_innards.png} connectors between charred segments.
  */
 @Mixin(value = HohlSegRenderer.class, remap = false)
 public abstract class HohlSegRendererMixin<T extends HohlMultipart>
@@ -60,32 +59,16 @@ public abstract class HohlSegRendererMixin<T extends HohlMultipart>
     private static final ResourceLocation FIB_HERESY$TAIL_EMI =
             new ResourceLocation(FibHeresy.MOD_ID, "textures/entity/cinderfresser/cinderfresser_tail_emissive.png");
 
+    /**
+     * Tracks {@code super.render(...)} pass index inside {@link HohlSegRenderer#render}, which
+     * invokes {@code super.render} twice per frame (pass 0 unpitched, pass 1 pitched toward parent).
+     * Emissive overlay is drawn only on pass 1 to avoid double-alpha overdraw.
+     */
+    @Unique
+    private int fibHeresy$renderPassCount = 0;
+
     protected HohlSegRendererMixin(EntityRendererProvider.Context ctx, EntityModel<T> model, float shadow) {
         super(ctx, model, shadow);
-    }
-
-    @Unique
-    private static boolean fibHeresy$isCinderSegment(HohlMultipart seg) {
-        if (seg == null) {
-            return false;
-        }
-        ClientLevel level = Minecraft.getInstance().level;
-        if (level == null) {
-            return false;
-        }
-        Entity cursor = seg;
-        for (int hops = 0; hops < 16 && cursor instanceof HohlMultipart hm; hops++) {
-            int parentId = hm.getParentIntId();
-            if (parentId == -1) {
-                return false;
-            }
-            Entity parent = level.getEntity(parentId);
-            if (parent instanceof CinderfresserEntity) {
-                return true;
-            }
-            cursor = parent;
-        }
-        return false;
     }
 
     @Unique
@@ -102,18 +85,44 @@ public abstract class HohlSegRendererMixin<T extends HohlMultipart>
 
     @Inject(method = "<init>", at = @At("TAIL"), require = 0)
     private void fibHeresy$addCinderEmissiveLayer(EntityRendererProvider.Context context, CallbackInfo ci) {
-        this.addLayer(new CinderSegmentEmissiveLayer<>(this));
+        this.addLayer(new CinderSegmentEmissiveLayer<>(this, () -> ++this.fibHeresy$renderPassCount));
     }
 
     @Inject(
-            method = {"getTextureLocation", "m_5478_"},
+            method = "render(Lcom/Harbinger/Spore/Sentities/BaseEntities/HohlMultipart;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
             at = @At("HEAD"),
-            cancellable = true,
             require = 0
     )
+    private void fibHeresy$resetRenderPass(
+            T type,
+            float val1,
+            float val2,
+            PoseStack stack,
+            MultiBufferSource source,
+            int light,
+            CallbackInfo ci
+    ) {
+        this.fibHeresy$renderPassCount = 0;
+    }
+
+    @Inject(method = "getTextureLocation", at = @At("HEAD"), cancellable = true, require = 0)
     private void fibHeresy$cinderSegmentTexture(T entity, CallbackInfoReturnable<ResourceLocation> cir) {
-        if (fibHeresy$isCinderSegment(entity)) {
+        if (CinderfresserRenderHelper.isCinderSegment(entity)) {
             cir.setReturnValue(fibHeresy$getCinderTexture(entity, false));
+        }
+    }
+
+    @Inject(method = "renderConnection", at = @At("HEAD"), cancellable = true, require = 0)
+    private void fibHeresy$suppressFleshyInnardsConnection(
+            T parent,
+            Entity to,
+            PoseStack stack,
+            MultiBufferSource buffer,
+            float partialTick,
+            CallbackInfo ci
+    ) {
+        if (CinderfresserRenderHelper.isCinderSegment(parent)) {
+            ci.cancel();
         }
     }
 
@@ -121,8 +130,11 @@ public abstract class HohlSegRendererMixin<T extends HohlMultipart>
     private static final class CinderSegmentEmissiveLayer<E extends HohlMultipart, M extends EntityModel<E>>
             extends RenderLayer<E, M> {
 
-        CinderSegmentEmissiveLayer(RenderLayerParent<E, M> parent) {
+        private final java.util.function.IntSupplier nextPassSupplier;
+
+        CinderSegmentEmissiveLayer(RenderLayerParent<E, M> parent, java.util.function.IntSupplier nextPassSupplier) {
             super(parent);
+            this.nextPassSupplier = nextPassSupplier;
         }
 
         @Override
@@ -138,7 +150,11 @@ public abstract class HohlSegRendererMixin<T extends HohlMultipart>
                 float netHeadYaw,
                 float headPitch
         ) {
-            if (entity.isInvisible() || !fibHeresy$isCinderSegment(entity)) {
+            if (entity.isInvisible() || !CinderfresserRenderHelper.isCinderSegment(entity)) {
+                return;
+            }
+            // HohlSegRenderer#render invokes super.render twice per frame; render emissive once on pass 2 (pitched)
+            if (this.nextPassSupplier.getAsInt() != 2) {
                 return;
             }
             ResourceLocation tex = fibHeresy$getCinderTexture(entity, true);

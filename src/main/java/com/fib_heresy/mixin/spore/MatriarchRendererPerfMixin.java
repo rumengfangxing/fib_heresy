@@ -78,7 +78,7 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
     @Unique
     private static final double FIB_HERESY$RENDER_DIST_SQ = 256.0D * 256.0D;
     @Unique
-    private boolean fibHeresy$vanillaScalePushed = false;
+    private static final ThreadLocal<Integer> FIB_HERESY$VANILLA_SCALE_DEPTH = ThreadLocal.withInitial(() -> 0);
     @Unique
     private static final double FIB_HERESY$SPARK_MAX_DIST_SQ = 96.0D * 96.0D;
     @Unique
@@ -391,10 +391,11 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
 
         float scale = EntityScaleHelper.getScale(type);
         stack.pushPose();
-        if (scale != 1.0F) {
-            stack.scale(scale, scale, scale);
-        }
-        stack.translate(-entityPos.x, -entityPos.y + 2.0D, -entityPos.z);
+        try {
+            if (scale != 1.0F) {
+                stack.scale(scale, scale, scale);
+            }
+            stack.translate(-entityPos.x, -entityPos.y + 2.0D, -entityPos.z);
 
         // 1. Simplified Matriarch body spine (5 proxy segments = ~15 cubes instead of 2,988)
         boolean heatOpen = type.getHeatOpening();
@@ -460,8 +461,9 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
                 prevIdx = nextIdx;
             }
         }
-
-        stack.popPose();
+        } finally {
+            stack.popPose();
+        }
     }
 
     @Inject(
@@ -491,11 +493,13 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
                 || type.isInvisible()
                 || MatriarchVboCache.isExternalEntityBatcherPresent()
                 || MatriarchVboCache.isShaderPackActive()) {
-            float fallbackScale = EntityScaleHelper.getScale(type);
-            if (fallbackScale != 1.0F) {
-                stack.pushPose();
-                stack.scale(fallbackScale, fallbackScale, fallbackScale);
-                this.fibHeresy$vanillaScalePushed = true;
+            if (!type.isInvisible()) {
+                float fallbackScale = EntityScaleHelper.getScale(type);
+                if (fallbackScale != 1.0F) {
+                    stack.pushPose();
+                    stack.scale(fallbackScale, fallbackScale, fallbackScale);
+                    FIB_HERESY$VANILLA_SCALE_DEPTH.set(FIB_HERESY$VANILLA_SCALE_DEPTH.get() + 1);
+                }
             }
             return;
         }
@@ -610,8 +614,13 @@ public abstract class MatriarchRendererPerfMixin extends MobRenderer<Matriarch, 
             int light,
             CallbackInfo ci
     ) {
-        if (this.fibHeresy$vanillaScalePushed) {
-            this.fibHeresy$vanillaScalePushed = false;
+        int depth = FIB_HERESY$VANILLA_SCALE_DEPTH.get();
+        if (depth > 0) {
+            if (depth == 1) {
+                FIB_HERESY$VANILLA_SCALE_DEPTH.remove();
+            } else {
+                FIB_HERESY$VANILLA_SCALE_DEPTH.set(depth - 1);
+            }
             stack.popPose();
         }
     }

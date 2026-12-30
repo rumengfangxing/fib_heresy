@@ -62,6 +62,7 @@ public class CinderfresserEntity extends Hohlfresser {
     public CinderfresserEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
         this.setAdapted(true);
+        this.setHealth(this.getMaxHealth());
     }
 
     public static AttributeSupplier.Builder createAttributes() {

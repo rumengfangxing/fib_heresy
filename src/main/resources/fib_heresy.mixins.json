@@ -26,7 +26,8 @@
     "spore.GoeticLegacyMatriarchCaptureMixin",
     "spore.MatriarchRendererPerfMixin",
     "spore.SporeRenderTypesPerfMixin",
-    "spore.HohlSegRendererMixin"
+    "spore.HohlSegRendererMixin",
+    "spore.HohlEmmisiveLayerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -1,6 +1,5 @@
 package com.fib_heresy.client.renderer;
 
-import com.Harbinger.Spore.Client.Layers.SporeRenderTypes;
 import com.Harbinger.Spore.Client.Renderers.HohlRenderer;
 import com.fib_heresy.FibHeresy;
 import com.fib_heresy.entity.CinderfresserEntity;
@@ -8,6 +7,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
@@ -18,7 +18,7 @@ import net.minecraft.util.Mth;
 /**
  * Renderer for {@link CinderfresserEntity} (烬噬魔): reuses Spore's Adapted Hohlfresser head model
  * with charred basalt-ash albedo texture, {@link #eyeLayerTexture()} molten-ember emissive pass,
- * and an extra surging glow layer during charge-up and dash.
+ * and a micro-offset additive surge layer during charge-up and dash.
  */
 public class CinderfresserRenderer extends HohlRenderer<CinderfresserEntity> {
 
@@ -65,18 +65,22 @@ public class CinderfresserRenderer extends HohlRenderer<CinderfresserEntity> {
             if (entity.isInvisible() || (!entity.isCharging() && !entity.isDashing())) {
                 return;
             }
-            float pulse = 0.65F + 0.35F * Mth.sin(ageInTicks * 0.75F);
-            VertexConsumer consumer = buffer.getBuffer(SporeRenderTypes.glowingTranslucent(HEAD_EMISSIVE));
+            float pulse = 0.55F + 0.35F * Mth.sin(ageInTicks * 0.75F);
+            poseStack.pushPose();
+            // Micro-scale prevents coplanar Z-fighting with base mesh and EyeLayer
+            poseStack.scale(1.008F, 1.008F, 1.008F);
+            VertexConsumer consumer = buffer.getBuffer(RenderType.eyes(HEAD_EMISSIVE));
             this.getParentModel().renderToBuffer(
                     poseStack,
                     consumer,
                     0xF000F0,
                     OverlayTexture.NO_OVERLAY,
-                    1.0F,
-                    0.85F,
-                    0.55F,
-                    pulse
+                    pulse,
+                    pulse * 0.80F,
+                    pulse * 0.45F,
+                    1.0F
             );
+            poseStack.popPose();
         }
     }
 }

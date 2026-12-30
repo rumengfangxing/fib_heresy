@@ -14,7 +14,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
@@ -38,19 +37,20 @@ import java.util.List;
 /**
  * 烬噬魔 (Cinderfresser) — Charred Nether apex variant of Spore's {@link Hohlfresser}.
  * <ul>
- *   <li>Charge-up dash that instantaneously shatters low-hardness blocks ({@code 0 < hardness <= 1.5},
- *       such as Netherrack, Soul Sand/Soil, Nylium, Magma, Basalt, Blackstone) with zero drops,
- *       while leaving harder blocks to normal Hohlfresser breaking/navigation.</li>
+ *   <li>Intelligent 3D burrowing pursuit ({@link CinderBurrowChaseGoal}) that continuously carves
+ *       through soft/medium Nether terrain ({@code 0 <= hardness <= 2.5}, covering Netherrack,
+ *       Nylium, Basalt, Blackstone, Warped/Crimson Stems, and Cobblestone) with zero item drops,
+ *       diving straight into player-dug holes or surging up from underground.</li>
+ *   <li>Predictive two-stage charge-up dash ({@link CinderChargeGoal}) with target velocity lead
+ *       prediction, rapid steering, and impact knockback/ignite.</li>
+ *   <li>Follow-the-leader 3D segment chain solver so all 10 segments uncoil cleanly behind the head
+ *       instead of collapsing into a ball when Spore's {@code distanceToParent > 5.0} teleport fires.</li>
  *   <li>Ranged bile/tumor attacks removed — pure aggressive burrowing melee predator.</li>
- *   <li>Significantly tighter turning agility and faster chase steering.</li>
- *   <li>Charred volcanic-basalt &amp; molten-ember appearance across head and all segments, fully fire/lava immune.</li>
- *   <li>Pairs with {@code CinderfresserQuakeHandler} for distance-scaled subterranean earthquake shake
- *       that weakens once its head surfaces.</li>
  * </ul>
  */
 public class CinderfresserEntity extends Hohlfresser {
 
-    public static final float SOFT_BLOCK_MAX_HARDNESS = 1.5F;
+    public static final float SOFT_BLOCK_MAX_HARDNESS = 2.5F;
 
     private static final EntityDataAccessor<Boolean> DATA_CHARGING =
             SynchedEntityData.defineId(CinderfresserEntity.class, EntityDataSerializers.BOOLEAN);
@@ -58,6 +58,7 @@ public class CinderfresserEntity extends Hohlfresser {
             SynchedEntityData.defineId(CinderfresserEntity.class, EntityDataSerializers.BOOLEAN);
 
     private int dashHitCooldown = 0;
+    private int meleeBiteCooldown = 0;
 
     public CinderfresserEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
@@ -67,7 +68,7 @@ public class CinderfresserEntity extends Hohlfresser {
 
     public static AttributeSupplier.Builder createAttributes() {
         return Hohlfresser.createAttributes()
-                .add(Attributes.MOVEMENT_SPEED, 0.31D)
+                .add(Attributes.MOVEMENT_SPEED, 0.34D)
                 .add(Attributes.FOLLOW_RANGE, 80.0D)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 1.0D);
     }
@@ -136,17 +137,50 @@ public class CinderfresserEntity extends Hohlfresser {
         return 28;
     }
 
+    /**
+     * Suppresses Spore's rigid 20-tick dig-in check (which falsely fails on Nether stems/roots
+     * and locks the worm out of burrowing for 10s via VULNERABLE=200). Burrowing state is managed
+     * directly by {@link CinderBurrowChaseGoal} and {@link CinderChargeGoal}.
+     */
+    @Override
+    public void handleDigIn() {
+        // Managed proactively by CinderBurrowChaseGoal / CinderChargeGoal
+    }
+
+    @Override
+    public void handleUnearthing() {
+        if (this.isDashing()) {
+            return;
+        }
+        LivingEntity target = this.getTarget();
+        if (target != null && target.isAlive()) {
+            double distSq = this.distanceToSqr(target);
+            boolean targetAboveOrClose = distSq < 25.0D || (target.getY() > this.getY() + 2.0D && this.hasLineOfSight(target));
+            if (targetAboveOrClose && !this.isInWall(this)) {
+                this.setUnderground(false);
+                this.entityData.set(VULNERABLE, 0);
+            }
+            return;
+        }
+        if (!this.isInWall(this)) {
+            this.setUnderground(false);
+            this.entityData.set(VULNERABLE, 0);
+        }
+    }
+
     @Override
     public void registerGoals() {
         super.registerGoals();
 
-        // Strip ranged attacks and vanilla HohlChargeGoal; replace with CinderChargeGoal
+        // Strip ranged attacks and vanilla HohlChargeGoal / clunky HohlfresserMeleeAttack
         List<Goal> toRemove = new ArrayList<>();
         for (WrappedGoal wrapped : this.goalSelector.getAvailableGoals()) {
             Goal goal = wrapped.getGoal();
+            String name = goal.getClass().getSimpleName();
             if (goal instanceof RangedAttackGoal
-                    || goal.getClass().getSimpleName().contains("Ranged")
-                    || goal.getClass().getSimpleName().contains("HohlChargeGoal")) {
+                    || name.contains("Ranged")
+                    || name.contains("HohlChargeGoal")
+                    || name.contains("HohlfresserMeleeAttack")) {
                 toRemove.add(goal);
             }
         }
@@ -155,6 +189,7 @@ public class CinderfresserEntity extends Hohlfresser {
         }
 
         this.goalSelector.addGoal(3, new CinderChargeGoal(this));
+        this.goalSelector.addGoal(4, new CinderBurrowChaseGoal(this));
     }
 
     /**
@@ -174,47 +209,23 @@ public class CinderfresserEntity extends Hohlfresser {
             if (this.dashHitCooldown > 0) {
                 this.dashHitCooldown--;
             }
+            if (this.meleeBiteCooldown > 0) {
+                this.meleeBiteCooldown--;
+            }
             if (this.isOnFire()) {
                 this.clearFire();
+            }
+            // Keep VULNERABLE cleared so Cinderfresser is never locked out of burrowing
+            if (this.entityData.get(VULNERABLE) > 0) {
+                this.entityData.set(VULNERABLE, 0);
             }
         }
 
         super.tick();
 
         if (!this.level().isClientSide) {
-            // Keep all segments adapted & fire-cleared
-            HohlMultipart[] segs = this.getHolfParts();
-            if (segs != null) {
-                for (HohlMultipart seg : segs) {
-                    if (seg != null && !seg.isRemoved()) {
-                        if (!seg.isAdapted()) {
-                            seg.setAdapted(true);
-                        }
-                        if (seg.isOnFire()) {
-                            seg.clearFire();
-                        }
-                    }
-                }
-            }
-
-            // Agile turning toward active combat target
-            LivingEntity target = this.getTarget();
-            if (target != null && target.isAlive()) {
-                double dx = target.getX() - this.getX();
-                double dy = (target.getY() + target.getBbHeight() * 0.5D) - this.getEyeY();
-                double dz = target.getZ() - this.getZ();
-                double horiz = Math.sqrt(dx * dx + dz * dz);
-                if (horiz > 0.05D) {
-                    float desiredYaw = (float) (Mth.atan2(dz, dx) * (180.0D / Math.PI)) - 90.0F;
-                    float desiredPitch = (float) (-(Mth.atan2(dy, horiz) * (180.0D / Math.PI)));
-                    float maxTurn = this.isCharging() ? 28.0F : 18.0F;
-                    float nextYaw = Mth.approachDegrees(this.getYRot(), desiredYaw, maxTurn);
-                    this.setYRot(nextYaw);
-                    this.yBodyRot = Mth.approachDegrees(this.yBodyRot, nextYaw, maxTurn);
-                    this.yHeadRot = nextYaw;
-                    this.setXRot(Mth.clamp(Mth.approachDegrees(this.getXRot(), desiredPitch, 14.0F), -60.0F, 60.0F));
-                }
-            }
+            this.updateCinderOrientation();
+            this.solveSegmentChain();
         } else {
             // Subtle ambient volcanic ash & ember trail on client
             if ((this.tickCount & 3) == 0 && (this.isCharging() || this.isDashing() || this.isMoving())) {
@@ -231,20 +242,138 @@ public class CinderfresserEntity extends Hohlfresser {
     }
 
     /**
-     * Instantly shatters low-hardness blocks ({@code 0 < hardness <= 1.5F}) in front of the
-     * charging Cinderfresser with zero item drops to prevent TPS/entity lag. Harder blocks are
-     * left intact for standard Hohlfresser breaking or steering.
-     *
-     * @return {@code true} if an unbreakable or hard barrier was directly impacted.
+     * Aligns head yaw/pitch cleanly with either active movement direction (smooth swimming/burrowing)
+     * or the combat target (during telegraph or close melee), avoiding conflicts with MoveControl.
      */
-    boolean shatterSoftBlocksDuringDash(Vec3 dashDir) {
+    private void updateCinderOrientation() {
+        Vec3 vel = this.getDeltaMovement();
+        LivingEntity target = this.getTarget();
+
+        Vec3 lookVec = null;
+        if (this.isCharging() && target != null && target.isAlive()) {
+            lookVec = new Vec3(
+                    target.getX() - this.getX(),
+                    (target.getY() + target.getBbHeight() * 0.5D) - this.getEyeY(),
+                    target.getZ() - this.getZ()
+            );
+        } else if (vel.horizontalDistanceSqr() > 0.006D) {
+            lookVec = vel;
+        } else if (target != null && target.isAlive()) {
+            lookVec = new Vec3(
+                    target.getX() - this.getX(),
+                    (target.getY() + target.getBbHeight() * 0.5D) - this.getEyeY(),
+                    target.getZ() - this.getZ()
+            );
+        }
+
+        if (lookVec != null) {
+            double horiz = Math.sqrt(lookVec.x * lookVec.x + lookVec.z * lookVec.z);
+            if (horiz > 0.03D) {
+                float desiredYaw = (float) (Mth.atan2(lookVec.z, lookVec.x) * (180.0D / Math.PI)) - 90.0F;
+                float desiredPitch = (float) (-(Mth.atan2(lookVec.y, horiz) * (180.0D / Math.PI)));
+                float maxTurn = this.isCharging() || this.isDashing() ? 24.0F : 16.0F;
+                float nextYaw = Mth.approachDegrees(this.getYRot(), desiredYaw, maxTurn);
+                this.setYRot(nextYaw);
+                this.yBodyRot = Mth.approachDegrees(this.yBodyRot, nextYaw, maxTurn);
+                this.yHeadRot = nextYaw;
+                this.setXRot(Mth.clamp(Mth.approachDegrees(this.getXRot(), desiredPitch, 12.0F), -55.0F, 55.0F));
+            }
+        }
+    }
+
+    /**
+     * Follow-the-leader 3D segment chain solver.
+     * Prevents Spore's {@code HohlMultipart#tickMultipartPosition} from teleporting adapted segments
+     * back onto the head when {@code distanceToParent > 5.0}, keeping all 10 segments uncoiled in
+     * a smooth articulated serpentine trail.
+     */
+    private void solveSegmentChain() {
+        HohlMultipart[] segs = this.getHolfParts();
+        if (segs == null || segs.length == 0) {
+            return;
+        }
+
+        Vec3 anchor = this.position();
+        float anchorYaw = this.getYRot();
+        float anchorPitch = this.getXRot();
+        boolean burrowing = this.noPhysics || this.isUnderground() || this.isDashing();
+
+        for (HohlMultipart seg : segs) {
+            if (seg == null || seg.isRemoved()) {
+                continue;
+            }
+            if (!seg.isAdapted()) {
+                seg.setAdapted(true);
+            }
+            if (seg.isOnFire()) {
+                seg.clearFire();
+            }
+
+            // Keep spacing tightly linked and well under HohlMultipart's 5.0 teleport threshold
+            double spacing = Mth.clamp(seg.getBbWidth() * 0.90D, 1.55D, 3.05D);
+            Vec3 fromAnchor = seg.position().subtract(anchor);
+            double distSq = fromAnchor.lengthSqr();
+            Vec3 dirFromAnchor;
+            if (distSq < 0.04D) {
+                // Newly spawned or collapsed onto anchor: uncoil straight behind anchor
+                Vec3 back = Vec3.directionFromRotation(anchorPitch * 0.5F, anchorYaw).scale(-1.0D);
+                dirFromAnchor = back.lengthSqr() > 1.0E-5D ? back.normalize() : new Vec3(0.0D, 0.0D, 1.0D);
+            } else {
+                dirFromAnchor = fromAnchor.scale(1.0D / Math.sqrt(distSq));
+            }
+
+            Vec3 desiredPos = anchor.add(dirFromAnchor.scale(spacing));
+            Vec3 newPos = distSq > (spacing * spacing * 3.0D)
+                    ? desiredPos
+                    : seg.position().lerp(desiredPos, 0.65D);
+
+            // Prevent segments from sinking below world floor
+            double minY = this.level().getMinBuildHeight() + 2.0D;
+            if (newPos.y < minY) {
+                newPos = new Vec3(newPos.x, minY, newPos.z);
+            }
+
+            Vec3 toAnchor = anchor.subtract(newPos);
+            double horiz = Math.sqrt(toAnchor.x * toAnchor.x + toAnchor.z * toAnchor.z);
+            float segYaw = horiz > 0.02D
+                    ? (float) (Mth.atan2(toAnchor.z, toAnchor.x) * (180.0D / Math.PI)) - 90.0F
+                    : anchorYaw;
+            float segPitch = horiz > 0.02D
+                    ? Mth.clamp((float) (-(Mth.atan2(toAnchor.y, horiz) * (180.0D / Math.PI))), -60.0F, 60.0F)
+                    : anchorPitch;
+
+            seg.noPhysics = burrowing;
+            seg.setNoGravity(burrowing || this.isNoGravity());
+            seg.setDeltaMovement(Vec3.ZERO);
+            seg.moveTo(newPos.x, newPos.y, newPos.z, segYaw, segPitch);
+            seg.setYRot(segYaw);
+            seg.yBodyRot = segYaw;
+            seg.yHeadRot = segYaw;
+            seg.setXRot(segPitch);
+
+            anchor = newPos;
+            anchorYaw = segYaw;
+            anchorPitch = segPitch;
+        }
+    }
+
+    /**
+     * Carves soft/medium blocks ({@code 0 <= hardness <= 2.5F}) in front of the worm with zero drops.
+     *
+     * @param moveDir normalized movement vector
+     * @param forwardOffset lookahead distance along {@code moveDir}
+     * @param inflateXZ horizontal box inflation
+     * @param inflateY vertical box inflation
+     * @return {@code true} if an unbreakable or very hard barrier ({@code > 2.5F}) dominates the path.
+     */
+    boolean carveBlocksAhead(Vec3 moveDir, double forwardOffset, double inflateXZ, double inflateY) {
         if (this.level().isClientSide || !ForgeEventFactory.getMobGriefingEvent(this.level(), this)) {
             return false;
         }
         Level level = this.level();
         AABB scanBox = this.getBoundingBox()
-                .move(dashDir.x * 1.15D, dashDir.y * 0.85D, dashDir.z * 1.15D)
-                .inflate(0.95D, 0.65D, 0.95D);
+                .move(moveDir.x * forwardOffset, moveDir.y * forwardOffset, moveDir.z * forwardOffset)
+                .inflate(inflateXZ, inflateY, inflateXZ);
 
         int minX = Mth.floor(scanBox.minX);
         int minY = Math.max(level.getMinBuildHeight() + 1, Mth.floor(scanBox.minY));
@@ -293,19 +422,19 @@ public class CinderfresserEntity extends Hohlfresser {
                     this.blockPosition(),
                     SoundEvents.NETHERRACK_BREAK,
                     SoundSource.HOSTILE,
-                    1.6F,
+                    1.5F,
                     0.55F + this.random.nextFloat() * 0.2F
             );
         }
 
-        return hardHits >= 10;
+        return hardHits >= 12;
     }
 
-    void dealDashImpactDamage(Vec3 dashDir) {
+    void dealImpactDamage(Vec3 moveDir, float multiplier, int cooldownTicks) {
         if (this.level().isClientSide || this.dashHitCooldown > 0) {
             return;
         }
-        AABB hitBox = this.getBoundingBox().inflate(1.25D);
+        AABB hitBox = this.getBoundingBox().inflate(1.35D);
         List<LivingEntity> victims = this.level().getEntitiesOfClass(
                 LivingEntity.class,
                 hitBox,
@@ -315,32 +444,155 @@ public class CinderfresserEntity extends Hohlfresser {
             return;
         }
         float baseDmg = (float) this.getAttributeValue(Attributes.ATTACK_DAMAGE);
-        float dashDmg = baseDmg * 1.45F;
+        float dmg = baseDmg * multiplier;
         for (LivingEntity victim : victims) {
-            if (victim.hurt(this.damageSources().mobAttack(this), dashDmg)) {
+            if (victim.hurt(this.damageSources().mobAttack(this), dmg)) {
                 victim.setSecondsOnFire(5);
-                victim.push(dashDir.x * 1.35D, 0.45D, dashDir.z * 1.35D);
+                victim.push(moveDir.x * 1.15D, 0.40D, moveDir.z * 1.15D);
             }
         }
         this.level().playSound(null, this.blockPosition(), Ssounds.SIEGER_BITE.get(), SoundSource.HOSTILE, 1.8F, 0.65F);
-        this.dashHitCooldown = 8;
+        this.dashHitCooldown = cooldownTicks;
+    }
+
+    boolean tryCloseMeleeBite(LivingEntity target) {
+        if (this.level().isClientSide || this.meleeBiteCooldown > 0) {
+            return false;
+        }
+        double reach = this.getBbWidth() * 0.95D + target.getBbWidth() + 2.2D;
+        if (this.distanceToSqr(target) > reach * reach) {
+            return false;
+        }
+        float dmg = (float) this.getAttributeValue(Attributes.ATTACK_DAMAGE);
+        if (target.hurt(this.damageSources().mobAttack(this), dmg)) {
+            target.setSecondsOnFire(4);
+            Vec3 knock = target.position().subtract(this.position());
+            Vec3 dir = knock.lengthSqr() > 1.0E-4D ? knock.normalize() : this.getLookAngle();
+            target.push(dir.x * 0.85D, 0.35D, dir.z * 0.85D);
+            this.level().playSound(null, this.blockPosition(), Ssounds.SIEGER_BITE.get(), SoundSource.HOSTILE, 1.6F, 0.72F);
+            this.meleeBiteCooldown = 16;
+            return true;
+        }
+        return false;
     }
 
     /**
-     * Two-stage charge-up dash:
-     * 1) 24-tick telegraph (slow down, roar, lock onto target, lava/ash spray).
-     * 2) 32-tick high-speed lunge with agile steering and instant soft-block shattering.
+     * Intelligent 3D burrowing pursuit & close-range melee goal.
+     * Steers smoothly toward the target across all three axes, actively carves soft/medium blocks
+     * when obstructed or diving into player-dug holes, and bites aggressively on contact.
      */
-    private static final class CinderChargeGoal extends Goal {
-        private static final int CHARGE_TICKS = 24;
-        private static final int DASH_TICKS = 32;
-        private static final int COOLDOWN_TICKS = 110;
-        private static final double MIN_RANGE_SQ = 6.0D * 6.0D;
-        private static final double MAX_RANGE_SQ = 56.0D * 56.0D;
-        private static final double DASH_SPEED = 1.28D;
+    private static final class CinderBurrowChaseGoal extends Goal {
+        private static final double CHASE_SPEED = 0.56D;
+        private static final double BURROW_SPEED = 0.48D;
 
         private final CinderfresserEntity worm;
-        private int cooldown = 40;
+        private int carveTicker = 0;
+
+        CinderBurrowChaseGoal(CinderfresserEntity worm) {
+            this.worm = worm;
+            this.setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+        }
+
+        @Override
+        public boolean canUse() {
+            LivingEntity target = this.worm.getTarget();
+            return target != null && target.isAlive() && !this.worm.isCharging() && !this.worm.isDashing();
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return this.canUse();
+        }
+
+        @Override
+        public void start() {
+            this.worm.getNavigation().stop();
+        }
+
+        @Override
+        public void tick() {
+            LivingEntity target = this.worm.getTarget();
+            if (target == null || !target.isAlive()) {
+                return;
+            }
+
+            Vec3 toTarget = new Vec3(
+                    target.getX() - this.worm.getX(),
+                    (target.getY() + target.getBbHeight() * 0.45D) - (this.worm.getY() + this.worm.getBbHeight() * 0.35D),
+                    target.getZ() - this.worm.getZ()
+            );
+            double distSq = toTarget.lengthSqr();
+            Vec3 dir = distSq > 1.0E-5D ? toTarget.normalize() : this.worm.getLookAngle();
+
+            boolean blockedOrVertical = !this.worm.hasLineOfSight(target)
+                    || Math.abs(toTarget.y) > 1.6D
+                    || this.worm.horizontalCollision
+                    || this.worm.isInWall(this.worm);
+
+            // Proactively burrow when target hides underground, behind walls, or inside a hole
+            if (blockedOrVertical && !this.worm.isUnderground()) {
+                this.worm.setUnderground(true);
+            } else if (!blockedOrVertical && distSq < 25.0D && this.worm.isUnderground()) {
+                this.worm.setUnderground(false);
+            }
+
+            boolean underground = this.worm.isUnderground();
+            this.worm.setNoGravity(underground || blockedOrVertical);
+
+            // Continuously chew through soft/medium obstacles (netherrack, basalt, stems, etc.)
+            this.carveTicker++;
+            boolean hitHardWall = false;
+            if (blockedOrVertical || (this.carveTicker & 1) == 0) {
+                hitHardWall = this.worm.carveBlocksAhead(dir, 0.95D, 0.65D, 0.55D);
+            }
+
+            double targetSpeed = underground ? BURROW_SPEED : CHASE_SPEED;
+            if (hitHardWall) {
+                // Slide upward/sideways around unbreakable or obsidian walls
+                Vec3 evade = new Vec3(dir.x, Math.max(dir.y, 0.45D), dir.z).normalize();
+                dir = evade;
+                targetSpeed *= 0.65D;
+            }
+
+            // Smooth velocity steering so the worm glides like a relentless predator
+            Vec3 desiredVel = new Vec3(
+                    dir.x * targetSpeed,
+                    (underground || blockedOrVertical)
+                            ? Mth.clamp(dir.y * targetSpeed, -0.45D, 0.48D)
+                            : Math.max(this.worm.getDeltaMovement().y - 0.04D, -0.35D),
+                    dir.z * targetSpeed
+            );
+            Vec3 currentVel = this.worm.getDeltaMovement();
+            this.worm.setDeltaMovement(currentVel.lerp(desiredVel, 0.32D));
+            this.worm.hasImpulse = true;
+
+            this.worm.tryCloseMeleeBite(target);
+        }
+
+        @Override
+        public void stop() {
+            this.worm.setNoGravity(false);
+            if (!this.worm.isDashing()) {
+                this.worm.setUnderground(false);
+            }
+        }
+    }
+
+    /**
+     * Two-stage predictive charge-up dash:
+     * 1) 18-tick telegraph (slow down, roar, lock onto predicted target position, lava/ash spray).
+     * 2) 30-tick high-speed 3D lunge with agile steering and instant soft/medium block shattering.
+     */
+    private static final class CinderChargeGoal extends Goal {
+        private static final int CHARGE_TICKS = 18;
+        private static final int DASH_TICKS = 30;
+        private static final int COOLDOWN_TICKS = 80;
+        private static final double MIN_RANGE_SQ = 5.0D * 5.0D;
+        private static final double MAX_RANGE_SQ = 60.0D * 60.0D;
+        private static final double DASH_SPEED = 1.24D;
+
+        private final CinderfresserEntity worm;
+        private int cooldown = 30;
         private int phaseTicks = 0;
         private boolean dashing = false;
         private Vec3 dashDir = Vec3.ZERO;
@@ -401,16 +653,19 @@ public class CinderfresserEntity extends Hohlfresser {
             }
             this.phaseTicks++;
 
-            Vec3 toTarget = new Vec3(
-                    target.getX() - this.worm.getX(),
-                    (target.getY() + target.getBbHeight() * 0.4D) - (this.worm.getY() + this.worm.getBbHeight() * 0.35D),
-                    target.getZ() - this.worm.getZ()
+            // Lead prediction: aim ~0.45s ahead of target velocity
+            Vec3 targetVel = target.getDeltaMovement();
+            Vec3 predictedPos = new Vec3(
+                    target.getX() + targetVel.x * 9.0D,
+                    target.getY() + target.getBbHeight() * 0.45D + Mth.clamp(targetVel.y * 4.0D, -1.5D, 1.5D),
+                    target.getZ() + targetVel.z * 9.0D
             );
+            Vec3 toTarget = predictedPos.subtract(this.worm.getX(), this.worm.getY() + this.worm.getBbHeight() * 0.35D, this.worm.getZ());
             Vec3 desiredDir = toTarget.lengthSqr() > 1.0E-6D ? toTarget.normalize() : this.worm.getLookAngle();
 
             if (!this.dashing) {
-                // Telegraph: brace, track target tightly, emit volcanic sparks
-                this.worm.setDeltaMovement(this.worm.getDeltaMovement().scale(0.65D));
+                // Telegraph: brace, lock onto target, emit volcanic sparks
+                this.worm.setDeltaMovement(this.worm.getDeltaMovement().scale(0.60D));
                 this.dashDir = desiredDir;
                 if (this.worm.level() instanceof ServerLevel serverLevel && (this.phaseTicks & 1) == 0) {
                     serverLevel.sendParticles(
@@ -430,6 +685,7 @@ public class CinderfresserEntity extends Hohlfresser {
                     this.phaseTicks = 0;
                     this.worm.setCharging(false);
                     this.worm.setDashing(true);
+                    this.worm.setNoGravity(true);
                     this.worm.level().playSound(
                             null,
                             this.worm.blockPosition(),
@@ -440,24 +696,24 @@ public class CinderfresserEntity extends Hohlfresser {
                     );
                 }
             } else {
-                // Agile steering during dash so Cinderfresser can curve after moving targets
-                Vec3 blended = this.dashDir.scale(0.84D).add(desiredDir.scale(0.16D));
+                // Agile steering during dash so Cinderfresser curves cleanly after dodging targets
+                Vec3 blended = this.dashDir.scale(0.80D).add(desiredDir.scale(0.20D));
                 if (blended.lengthSqr() > 1.0E-6D) {
                     this.dashDir = blended.normalize();
                 }
 
-                boolean hitHardWall = this.worm.shatterSoftBlocksDuringDash(this.dashDir);
+                boolean hitHardWall = this.worm.carveBlocksAhead(this.dashDir, 1.20D, 0.95D, 0.70D);
                 double speed = hitHardWall ? DASH_SPEED * 0.45D : DASH_SPEED;
                 this.worm.setDeltaMovement(
                         this.dashDir.x * speed,
-                        Mth.clamp(this.dashDir.y * speed, -0.75D, 0.75D),
+                        Mth.clamp(this.dashDir.y * speed, -0.78D, 0.78D),
                         this.dashDir.z * speed
                 );
                 this.worm.hasImpulse = true;
-                this.worm.dealDashImpactDamage(this.dashDir);
+                this.worm.dealImpactDamage(this.dashDir, 1.45F, 8);
 
+                // Stop dash cleanly once we blast past the target at point-blank range
                 if (hitHardWall && this.phaseTicks > 8) {
-                    // Fall back cleanly to normal Hohlfresser breaking/navigation on hard barriers
                     this.phaseTicks = DASH_TICKS;
                 }
             }
@@ -467,6 +723,7 @@ public class CinderfresserEntity extends Hohlfresser {
         public void stop() {
             this.worm.setCharging(false);
             this.worm.setDashing(false);
+            this.worm.setNoGravity(false);
             this.dashing = false;
             this.phaseTicks = 0;
             this.cooldown = COOLDOWN_TICKS;

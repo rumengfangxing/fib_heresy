@@ -10,8 +10,6 @@ import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -83,8 +81,8 @@ public abstract class SurgeryTableBlockEntityMixin {
 
     @Inject(method = "getCapability", at = @At("HEAD"), cancellable = true, require = 0)
     private <T> void fibHeresy$guardSidedItemHandler(
-            @NotNull Capability<T> cap,
-            @Nullable Direction side,
+            Capability<T> cap,
+            Direction side,
             CallbackInfoReturnable<LazyOptional<T>> cir
     ) {
         if (cap == ForgeCapabilities.ITEM_HANDLER && side != null) {
@@ -119,14 +117,12 @@ public abstract class SurgeryTableBlockEntityMixin {
         }
 
         @Override
-        @NotNull
         public ItemStack getStackInSlot(int slot) {
             return isOutputSlot(slot) ? ItemStack.EMPTY : this.delegate.getStackInSlot(slot);
         }
 
         @Override
-        @NotNull
-        public ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
+        public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
             if (isOutputSlot(slot)) {
                 return stack;
             }
@@ -134,7 +130,6 @@ public abstract class SurgeryTableBlockEntityMixin {
         }
 
         @Override
-        @NotNull
         public ItemStack extractItem(int slot, int amount, boolean simulate) {
             if (isOutputSlot(slot)) {
                 return ItemStack.EMPTY;
@@ -148,7 +143,7 @@ public abstract class SurgeryTableBlockEntityMixin {
         }
 
         @Override
-        public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+        public boolean isItemValid(int slot, ItemStack stack) {
             return !isOutputSlot(slot) && this.delegate.isItemValid(slot, stack);
         }
     }

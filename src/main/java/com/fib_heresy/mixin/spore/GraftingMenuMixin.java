@@ -13,8 +13,6 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -61,7 +59,7 @@ public abstract class GraftingMenuMixin extends AbstractContainerMenu {
     @Unique
     private final ResultContainer fibHeresy$resultSlots = new ResultContainer();
 
-    protected GraftingMenuMixin(@Nullable MenuType<?> menuType, int containerId) {
+    protected GraftingMenuMixin(MenuType<?> menuType, int containerId) {
         super(menuType, containerId);
     }
 
@@ -82,12 +80,12 @@ public abstract class GraftingMenuMixin extends AbstractContainerMenu {
         }
         Slot virtualOutput = new Slot(this.fibHeresy$resultSlots, 0, 88, 35) {
             @Override
-            public boolean mayPlace(@NotNull ItemStack stack) {
+            public boolean mayPlace(ItemStack stack) {
                 return false;
             }
 
             @Override
-            public boolean mayPickup(@NotNull Player player) {
+            public boolean mayPickup(Player player) {
                 if (GraftingMenuMixin.this.level.isClientSide) {
                     return this.hasItem();
                 }
@@ -95,7 +93,6 @@ public abstract class GraftingMenuMixin extends AbstractContainerMenu {
             }
 
             @Override
-            @NotNull
             public ItemStack remove(int amount) {
                 if (!GraftingMenuMixin.this.level.isClientSide
                         && GraftingMenuMixin.this.fibHeresy$computeServerOutput().isEmpty()) {
@@ -106,7 +103,7 @@ public abstract class GraftingMenuMixin extends AbstractContainerMenu {
             }
 
             @Override
-            public void onTake(@NotNull Player player, @NotNull ItemStack stack) {
+            public void onTake(Player player, ItemStack stack) {
                 if (!GraftingMenuMixin.this.level.isClientSide) {
                     if (GraftingMenuMixin.this.fibHeresy$computeServerOutput().isEmpty()) {
                         stack.setCount(0);
@@ -182,11 +179,11 @@ public abstract class GraftingMenuMixin extends AbstractContainerMenu {
     }
 
     @Override
-    public boolean canTakeItemForPickAll(@NotNull ItemStack stack, @NotNull Slot slot) {
+    public boolean canTakeItemForPickAll(ItemStack stack, Slot slot) {
         return slot.container != this.fibHeresy$resultSlots && super.canTakeItemForPickAll(stack, slot);
     }
 
-    @Inject(method = "quickMoveStack", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "quickMoveStack(Lnet/minecraft/world/entity/player/Player;I)Lnet/minecraft/world/item/ItemStack;", at = @At("HEAD"), cancellable = true)
     private void fibHeresy$standardQuickMoveStack(
             Player playerIn,
             int pIndex,
@@ -257,7 +254,7 @@ public abstract class GraftingMenuMixin extends AbstractContainerMenu {
         cir.setReturnValue(copyOfSource);
     }
 
-    @Inject(method = "removed", at = @At("HEAD"))
+    @Inject(method = "removed(Lnet/minecraft/world/entity/player/Player;)V", at = @At("HEAD"))
     private void fibHeresy$clearVirtualResultOnClose(Player player, CallbackInfo ci) {
         this.fibHeresy$resultSlots.setItem(0, ItemStack.EMPTY);
     }

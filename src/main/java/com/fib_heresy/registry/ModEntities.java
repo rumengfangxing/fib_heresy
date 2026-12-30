@@ -1,6 +1,7 @@
 package com.fib_heresy.registry;
 
 import com.fib_heresy.FibHeresy;
+import com.fib_heresy.entity.CinderfresserEntity;
 import com.fib_heresy.entity.HallucinogenicGasEntity;
 import com.fib_heresy.entity.MuzzleHoundEntity;
 import com.fib_heresy.entity.ShadowHostEntity;
@@ -42,6 +43,14 @@ public final class ModEntities {
                             .sized(0.6F, 0.6F)
                             .clientTrackingRange(10)
                             .build("hallucinogenic_gas"));
+
+    public static final RegistryObject<EntityType<CinderfresserEntity>> CINDERFRESSER =
+            ENTITY_TYPES.register("cinderfresser", () ->
+                    EntityType.Builder.of(CinderfresserEntity::new, MobCategory.MONSTER)
+                            .sized(3.5F, 3.5F)
+                            .fireImmune()
+                            .clientTrackingRange(16)
+                            .build("cinderfresser"));
 
     private ModEntities() {}
 }

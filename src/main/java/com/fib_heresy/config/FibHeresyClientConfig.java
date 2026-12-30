@@ -15,6 +15,7 @@ public final class FibHeresyClientConfig {
     public static final ForgeConfigSpec.BooleanValue DISORIENTATION_REDUCE_FLASHING;
     public static final ForgeConfigSpec.DoubleValue DISORIENTATION_REPROJECTION;
     public static final ForgeConfigSpec.DoubleValue DISORIENTATION_SOUND_VOLUME;
+    public static final ForgeConfigSpec.DoubleValue CINDERFRESSER_QUAKE_INTENSITY;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -40,6 +41,14 @@ public final class FibHeresyClientConfig {
         DISORIENTATION_SOUND_VOLUME = builder
                 .comment("Relative volume multiplier for [迷乱] view-splice neural freeze audio (played on the Players sound channel).")
                 .defineInRange("soundVolume", 0.85D, 0.0D, 1.0D);
+
+        builder.pop();
+
+        builder.push("cinderfresser");
+
+        CINDERFRESSER_QUAKE_INTENSITY = builder
+                .comment("Camera earthquake shake multiplier when a Cinderfresser (烬噬魔) approaches underground (0.0 = off, 1.0 = default, 2.0 = intense).")
+                .defineInRange("quakeIntensity", 1.0D, 0.0D, 2.0D);
 
         builder.pop();
 

@@ -28,5 +28,9 @@ public final class ModItems {
             ITEMS.register("hallucinogenic_gas_spawn_egg", () ->
                     new HeresySpawnEggItem(ModEntities.HALLUCINOGENIC_GAS, 0xFFFFFF, SpawnEggType.UNKNOWN));
 
+    public static final RegistryObject<Item> CINDERFRESSER_SPAWN_EGG =
+            ITEMS.register("cinderfresser_spawn_egg", () ->
+                    new HeresySpawnEggItem(ModEntities.CINDERFRESSER, 0xD94B16, SpawnEggType.CALAMITY));
+
     private ModItems() {}
 }

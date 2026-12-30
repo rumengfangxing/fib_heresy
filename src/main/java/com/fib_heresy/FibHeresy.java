@@ -3,6 +3,7 @@ package com.fib_heresy;
 import com.fib_heresy.command.FibHeresyCommands;
 import com.fib_heresy.config.FibHeresyClientConfig;
 import com.fib_heresy.config.FibHeresyConfig;
+import com.fib_heresy.entity.CinderfresserEntity;
 import com.fib_heresy.entity.HallucinogenicGasEntity;
 import com.fib_heresy.entity.MuzzleHoundEntity;
 import com.fib_heresy.entity.ShadowHostEntity;
@@ -62,6 +63,7 @@ public class FibHeresy {
         event.put(ModEntities.SHADOW_HOST.get(), ShadowHostEntity.createAttributes().build());
         event.put(ModEntities.MUZZLE_HOUND.get(), MuzzleHoundEntity.createAttributes().build());
         event.put(ModEntities.HALLUCINOGENIC_GAS.get(), HallucinogenicGasEntity.createAttributes().build());
+        event.put(ModEntities.CINDERFRESSER.get(), CinderfresserEntity.createAttributes().build());
     }
 
     private void registerCommands(RegisterCommandsEvent event) {

@@ -5,6 +5,7 @@ import com.fib_heresy.FibHeresy;
 import com.fib_heresy.entity.CinderfresserEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -18,7 +19,8 @@ import net.minecraft.util.Mth;
 /**
  * Renderer for {@link CinderfresserEntity} (烬噬魔): reuses Spore's Adapted Hohlfresser head model
  * with charred basalt-ash albedo texture, {@link #eyeLayerTexture()} molten-ember emissive pass,
- * and a micro-offset additive surge layer during charge-up and dash.
+ * true yaw+pitch head orientation (since Spore's adapted head model ignores {@code netHeadYaw}
+ * and {@code headPitch}), and a micro-offset additive surge layer during charge-up and dash.
  */
 public class CinderfresserRenderer extends HohlRenderer<CinderfresserEntity> {
 
@@ -40,6 +42,28 @@ public class CinderfresserRenderer extends HohlRenderer<CinderfresserEntity> {
     @Override
     public ResourceLocation eyeLayerTexture() {
         return HEAD_EMISSIVE;
+    }
+
+    @Override
+    protected void setupRotations(
+            CinderfresserEntity entity,
+            PoseStack poseStack,
+            float ageInTicks,
+            float rotationYaw,
+            float partialTicks
+    ) {
+        // Use synced yHeadRot instead of client-lagging yBodyRot so the jaws always face the dash/target
+        float headYaw = Mth.rotLerp(partialTicks, entity.yHeadRotO, entity.yHeadRot);
+        super.setupRotations(entity, poseStack, ageInTicks, headYaw, partialTicks);
+
+        // Apply vertical pitch around head center so diving, climbing, and breaching leaps look natural
+        float pitch = Mth.clamp(Mth.lerp(partialTicks, entity.xRotO, entity.getXRot()), -65.0F, 65.0F);
+        if (Math.abs(pitch) > 0.5F) {
+            float pivotY = entity.getBbHeight() * 0.5F;
+            poseStack.translate(0.0F, pivotY, 0.0F);
+            poseStack.mulPose(Axis.XP.rotationDegrees(-pitch));
+            poseStack.translate(0.0F, -pivotY, 0.0F);
+        }
     }
 
     private static final class CinderChargeSurgeLayer

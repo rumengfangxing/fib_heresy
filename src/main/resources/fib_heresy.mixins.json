@@ -17,7 +17,8 @@
     "spore.SurgeryTableBlockEntityMixin",
     "spore.SurgeryMenuMixin",
     "spore.GraftingMenuMixin",
-    "spore.JeiSporePluginMixin"
+    "spore.JeiSporePluginMixin",
+    "spore.HohlMultipartMixin"
   ],
   "client": [
     "LivingEntityRendererScaleMixin",

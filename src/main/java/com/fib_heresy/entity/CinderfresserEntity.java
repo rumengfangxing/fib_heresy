@@ -1016,20 +1016,23 @@ public class CinderfresserEntity extends Hohlfresser {
     }
 
     /**
-     * Calm, non-destructive territorial patrol when no combat target is present.
-     * Moves slowly and deliberately in gentle serpentine arcs with natural rest pauses,
-     * steering around obstacles instead of breaking blocks while idle.
+     * Calm territorial patrol when no combat target is present.
+     * Moves slowly in gentle serpentine arcs, prefers open paths to avoid unnecessary terrain
+     * damage, and only carves a tight escape tunnel if genuinely wedged or boxed into an enclosed
+     * space after attempting to steer around.
      */
     private static final class CinderPatrolGoal extends Goal {
         private static final double PATROL_SPEED = 0.18D;
 
         private final CinderfresserEntity worm;
         private Vec3 waypoint = Vec3.ZERO;
+        private Vec3 legStartPos = Vec3.ZERO;
         private Vec3 lastProgressPos = Vec3.ZERO;
         private int patrolTicks = 0;
         private int maxLegTicks = 110;
         private int restCooldown = 30;
         private int stuckTicks = 0;
+        private int consecutiveBlockedLegs = 0;
         private boolean turnedAround = false;
 
         CinderPatrolGoal(CinderfresserEntity worm) {
@@ -1065,7 +1068,8 @@ public class CinderfresserEntity extends Hohlfresser {
             this.patrolTicks = 0;
             this.stuckTicks = 0;
             this.maxLegTicks = 90 + this.worm.random.nextInt(55);
-            this.lastProgressPos = this.worm.position();
+            this.legStartPos = this.worm.position();
+            this.lastProgressPos = this.legStartPos;
             this.waypoint = this.pickNextWaypoint();
             this.turnedAround = false;
         }
@@ -1080,6 +1084,7 @@ public class CinderfresserEntity extends Hohlfresser {
             int minSafeY = level.getMinBuildHeight() + 10;
             int maxSafeY = level.dimension() == Level.NETHER ? 112 : level.getMaxBuildHeight() - 16;
 
+            Vec3 fallbackOpen = null;
             for (int attempt = 0; attempt < 8; attempt++) {
                 double angle = baseAngleRad + turnOffset + (attempt * 0.72D);
                 double dist = 12.0D + this.worm.random.nextDouble() * 14.0D;
@@ -1089,8 +1094,18 @@ public class CinderfresserEntity extends Hohlfresser {
                 int startY = Mth.clamp(Mth.floor(this.worm.getY()), minSafeY, maxSafeY);
                 int surfaceY = this.findNearbyGroundY(level, Mth.floor(tx), startY, Mth.floor(tz), minSafeY, maxSafeY);
                 if (surfaceY != Integer.MIN_VALUE) {
-                    return new Vec3(tx, Mth.clamp(surfaceY + 0.5D, minSafeY, maxSafeY), tz);
+                    Vec3 candidate = new Vec3(tx, Mth.clamp(surfaceY + 0.5D, minSafeY, maxSafeY), tz);
+                    // Strongly prefer candidates with clear 3-block headroom so patrol avoids digging
+                    if (this.hasOpenHeadroom(level, Mth.floor(tx), surfaceY, Mth.floor(tz))) {
+                        return candidate;
+                    }
+                    if (fallbackOpen == null) {
+                        fallbackOpen = candidate;
+                    }
                 }
+            }
+            if (fallbackOpen != null) {
+                return fallbackOpen;
             }
 
             double fallbackAngle = baseAngleRad + (this.worm.random.nextDouble() - 0.5D) * 2.0D;
@@ -1099,6 +1114,18 @@ public class CinderfresserEntity extends Hohlfresser {
                     Mth.clamp(this.worm.getY(), minSafeY, maxSafeY),
                     this.worm.getZ() + Math.sin(fallbackAngle) * 14.0D
             );
+        }
+
+        private boolean hasOpenHeadroom(Level level, int x, int y, int z) {
+            BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+            for (int dy = 0; dy < 3; dy++) {
+                pos.set(x, y + dy, z);
+                BlockState state = level.getBlockState(pos);
+                if (!state.isAir() && state.blocksMotion()) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private int findNearbyGroundY(Level level, int x, int baseY, int z, int minY, int maxY) {
@@ -1138,11 +1165,14 @@ public class CinderfresserEntity extends Hohlfresser {
             Vec3 moveDir = baseDir.add(right.scale(sway)).normalize();
 
             boolean nearTerrain = this.worm.hasNearbySolidTerrain();
-            this.worm.setNoGravity(nearTerrain && moveDir.y > 0.08D);
+            boolean wedgedInWall = this.worm.isInWall(this.worm);
+            boolean trappedEscapeMode = wedgedInWall || this.consecutiveBlockedLegs >= 2;
+
+            this.worm.setNoGravity(nearTerrain && (moveDir.y > 0.08D || trappedEscapeMode));
 
             double vy;
-            if (nearTerrain && moveDir.y > 0.08D) {
-                vy = Mth.clamp(moveDir.y * PATROL_SPEED * 1.1D, 0.0D, 0.16D);
+            if (nearTerrain && (moveDir.y > 0.08D || trappedEscapeMode)) {
+                vy = Mth.clamp(moveDir.y * PATROL_SPEED * 1.15D, -0.14D, 0.18D);
             } else {
                 vy = Math.max(this.worm.getDeltaMovement().y - 0.04D, -0.30D);
             }
@@ -1151,16 +1181,30 @@ public class CinderfresserEntity extends Hohlfresser {
             this.worm.setDeltaMovement(this.worm.getDeltaMovement().lerp(desiredVel, 0.18D));
             this.worm.hasImpulse = true;
 
-            // Never break blocks while idle; if blocked by a wall or ledge, smoothly pick a new direction
+            // Avoid breaking blocks in open terrain; only carve a tight escape tunnel if wedged
+            // inside walls or repeatedly boxed in (2+ blocked patrol legs)
+            if (trappedEscapeMode && (this.worm.horizontalCollision || wedgedInWall) && (this.patrolTicks & 3) == 0) {
+                boolean hitHardWall = this.worm.carveBlocksAhead(moveDir, 0.85D, 0.35D, 0.30D, true);
+                if (hitHardWall) {
+                    this.turnedAround = true;
+                    this.patrolTicks = this.maxLegTicks;
+                    return;
+                }
+            }
+
             if ((this.patrolTicks % 20) == 0) {
                 if (this.worm.horizontalCollision || this.worm.position().distanceToSqr(this.lastProgressPos) < 0.8D) {
                     this.stuckTicks += 20;
                 } else {
                     this.stuckTicks = 0;
+                    if (this.worm.position().distanceToSqr(this.legStartPos) > 16.0D) {
+                        this.consecutiveBlockedLegs = 0;
+                    }
                 }
                 this.lastProgressPos = this.worm.position();
             }
             if (this.stuckTicks >= 40) {
+                this.consecutiveBlockedLegs = Math.min(this.consecutiveBlockedLegs + 1, 4);
                 this.turnedAround = true;
                 this.patrolTicks = this.maxLegTicks;
             }
@@ -1169,8 +1213,13 @@ public class CinderfresserEntity extends Hohlfresser {
         @Override
         public void stop() {
             this.worm.setNoGravity(false);
-            // Natural calm rest/scan pause (3.5 - 6.5 seconds) before next patrol leg
-            this.restCooldown = 70 + this.worm.random.nextInt(60);
+            if (!this.worm.isDashing() && !this.worm.isInWall(this.worm)) {
+                this.worm.setUnderground(false);
+            }
+            // Shorter pause when trying to escape an enclosed space; calm 3.5-6.5s rest when cruising freely
+            this.restCooldown = this.consecutiveBlockedLegs >= 2
+                    ? 15
+                    : 70 + this.worm.random.nextInt(60);
         }
     }
 }
